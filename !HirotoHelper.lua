@@ -3753,7 +3753,6 @@ function HH.updCheck(manual)
         if HH.verNewer(ver, VERSION) then
             u.state = 'available'
             HH.toast('Вышло обновление', 'Версия ' .. ver .. ' (у вас ' .. VERSION .. '). Откройте меню - «О скрипте» - «Обновить».', 'info', 15)
-            msg('Доступна новая версия ' .. ver .. ' (у вас ' .. VERSION .. '). Откройте меню - «О скрипте».')
         else
             u.state = 'latest'
             if manual then msg('У вас последняя версия (' .. VERSION .. ').') end
@@ -9679,10 +9678,6 @@ imgui.OnFrame(
 HH.toasts = {}
 
 function HH.toast(title, text, kind, dur)
-    if not fonts.body or not T.bg then
-        msg(tostring(title) .. ': ' .. tostring(text))
-        return
-    end
     local list, n = HH.toasts, os.clock()
     for _, t in ipairs(list) do
         if t.title == title and t.text == text then
@@ -9782,7 +9777,20 @@ imgui.OnFrame(
     function() return #HH.toasts > 0 end,
     function(self)
         self.HideCursor = true
-        if not T.bg or not fonts.body then return end
+        if not T.bg or not fonts.body then
+            -- интерфейс ещё не инициализирован (меню не открывали): держим уведомления в очереди, через 5 с - в чат
+            local nowc = os.clock()
+            for i = #HH.toasts, 1, -1 do
+                local t = HH.toasts[i]
+                t.wait = t.wait or nowc
+                t.t0 = nowc
+                if nowc - t.wait > 5 then
+                    msg(tostring(t.title) .. ': ' .. tostring(t.text))
+                    table.remove(HH.toasts, i)
+                end
+            end
+            return
+        end
         local prevA = curAlpha
         local snap = snapshot()
         local ok, err = pcall(HH.drawToasts)
