@@ -1,6 +1,1 @@
-{
-  "info": {
-    "version": "0.9.7",
-    "version_n": 1
-  }
-}
+{ "info": { "version": "0.9.8", "version_n": 2, "changelog": "Тест автообновления" } }
