@@ -1403,7 +1403,7 @@ local VERSION  = thisScript().version
 -- и залить такие же значения в updates.json на GitHub.
 local VERSION_N   = 2
 local UPDATES_URL = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/updates.json'
-local SCRIPT_URL  = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/HirotoHelper.lua'
+local SCRIPT_URL  = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/%21HirotoHelper.lua'
 local CFG_FILE = 'hirotohelper.ini'
 
 local CREATOR_NAME = 'Hiroto'
