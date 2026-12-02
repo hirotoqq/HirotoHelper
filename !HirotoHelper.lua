@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('1.0.0')
+script_version('1.0.1')
 
 require 'lib.moonloader'
 
@@ -1399,9 +1399,9 @@ local CMD      = 'hh'
 local VERSION  = thisScript().version
 
 -- ===== Автообновление =====
--- При каждом релизе: поднять script_version() в начале файла, VERSION_N ниже
+-- При каждом релизе: поднять script_version() в начале файла,  ниже
 -- и залить такие же значения в updates.json на GitHub.
-local VERSION_N   = 3
+local VERSION_N   = 4
 local UPDATES_URL = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/updates.json'
 local SCRIPT_URL  = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/%21HirotoHelper.lua'
 local CFG_FILE = 'hirotohelper.ini'
