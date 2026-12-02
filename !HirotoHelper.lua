@@ -1883,6 +1883,15 @@ end
 
 function HH.updTick()
     local U = HH.upd
+    if #HH.toasts > 0 and (not fonts.body or not T.bg) then
+        for i = #HH.toasts, 1, -1 do
+            local t = HH.toasts[i]
+            if os.clock() - t.t0 > 3 then
+                msg(tostring(t.title) .. ': ' .. tostring(t.text))
+                table.remove(HH.toasts, i)
+            end
+        end
+    end
     if U.checkAt > 0 and os.clock() >= U.checkAt then
         U.checkAt = 0
         HH.checkUpdates(false)
@@ -9738,10 +9747,6 @@ imgui.OnFrame(
 HH.toasts = {}
 
 function HH.toast(title, text, kind, dur)
-    if not fonts.body or not T.bg then
-        msg(tostring(title) .. ': ' .. tostring(text))
-        return
-    end
     local list, n = HH.toasts, os.clock()
     for _, t in ipairs(list) do
         if t.title == title and t.text == text then
