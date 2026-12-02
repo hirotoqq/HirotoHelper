@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('0.9.7')
+script_version('0.9.8')
 
 require 'lib.moonloader'
 
@@ -3683,7 +3683,7 @@ HH.UPD_SCRIPT_URL  = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/ma
 HH.upd = { state = 'idle', latest = nil, busy = false }
 
 function HH.updConfigured()
-    return not HH.UPD_VERSION_URL:find('hirotoqq', 1, true)
+    return not HH.UPD_VERSION_URL:find('YOUR_USER', 1, true)
 end
 
 function HH.verNewer(a, b)
@@ -3756,7 +3756,7 @@ function HH.updCheck(manual)
         u.latest = ver
         if HH.verNewer(ver, VERSION) then
             u.state = 'available'
-            HH.toast('Обновление', 'Доступна версия ' .. ver .. '. Установить можно во вкладке «О скрипте».', 'info', 10)
+            HH.toast('Вышло обновление', 'Версия ' .. ver .. ' (у вас ' .. VERSION .. '). Откройте меню - «О скрипте» - «Обновить».', 'info', 15)
             msg('Доступна новая версия ' .. ver .. ' (у вас ' .. VERSION .. '). Откройте меню - «О скрипте».')
         else
             u.state = 'latest'
