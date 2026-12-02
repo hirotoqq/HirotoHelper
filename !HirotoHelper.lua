@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('0.9.8')
+script_version('0.9.9')
 
 require 'lib.moonloader'
 
@@ -3698,31 +3698,20 @@ function HH.verNewer(a, b)
 end
 
 function HH.updFetch(url, path)
-    -- скачивание в отдельном процессе: игра не зависает, вызывать только из lua_thread
-    pcall(HH.ffi.cdef, 'unsigned int WinExec(const char*, unsigned int);')
-    local done = path .. '.done'
-    os.remove(path); os.remove(done)
+    -- встроенная асинхронная загрузка MoonLoader: без внешних процессов и без зависаний, вызывать из lua_thread
+    os.remove(path)
     url = url .. '?t=' .. os.time()
-    local cmd = string.format('cmd /c (curl -L -f -s --max-time 40 -o "%s" "%s" || powershell -NoProfile '
-        .. '-ExecutionPolicy Bypass -Command "Invoke-WebRequest -UseBasicParsing -TimeoutSec 40 -Uri \'%s\' '
-        .. '-OutFile \'%s\'") && echo ok>"%s" || echo fail>"%s"', path, url, url, path, done, done)
     print('[HirotoHelper] upd: запуск загрузки ' .. url)
-    if not pcall(function() HH.ffi.C.WinExec(cmd, 0) end) then print('[HirotoHelper] upd: WinExec не сработал'); return false end
-    print('[HirotoHelper] upd: процесс запущен, ожидание')
+    local finished = false
+    local ok = pcall(downloadUrlToFile, url, path, function(id, status)
+        if status == dlstatus.STATUS_ENDDOWNLOADDATA then finished = true end
+    end)
+    if not ok then print('[HirotoHelper] upd: downloadUrlToFile не сработал'); return false end
     local t0 = os.clock()
-    while os.clock() - t0 < 60 do
-        if HirotoEmbeddedFileSize(done) > 0 then
-            wait(150)
-            local f = io.open(done, 'rb')
-            local r = f and f:read('*a') or ''
-            if f then f:close() end
-            os.remove(done)
-            print('[HirotoHelper] upd: загрузка завершена: ' .. r:gsub('%s', ''))
-            return r:find('ok', 1, true) ~= nil and HirotoEmbeddedFileSize(path) > 0
-        end
-        wait(100)
-    end
-    return false
+    while not finished and os.clock() - t0 < 40 do wait(100) end
+    wait(100)
+    print('[HirotoHelper] upd: загрузка ' .. (finished and 'завершена' or 'не завершилась'))
+    return finished and HirotoEmbeddedFileSize(path) > 0
 end
 
 local function updRead(path)
@@ -8575,7 +8564,7 @@ local function tabAbout(w)
         HH.infoRow('Версия', VERSION, iw)
         HH.infoRow('Команда', '/' .. CMD, iw)
         HH.infoRow('Автор', CREATOR_NAME, iw)
-        HH.infoRow('Платформа', 'MoonLoader (Arizona RP)', iw)
+        HH.infoRow('Платформа', 'MoonLoader (Arizona RP) - тест обновления', iw)
         HH.infoRow('Файл настроек', 'moonloader/config/' .. CFG_FILE, iw)
     end)
 
