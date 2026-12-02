@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('1.0.0')
+script_version('1.0.1')
 
 require 'lib.moonloader'
 
@@ -1948,7 +1948,8 @@ end
 local function GradRect(dl, a, b, c1, c2, r, alpha)
     local w = b.x - a.x
     if w < 1 then return end
-    if ini.main.fastgrad and not HH.primOff then
+    -- fastgrad пишет напрямую в память ImDrawList и зависит от версии mimgui: по умолчанию выключен
+    if HH.FASTGRAD_UNSAFE and ini.main.fastgrad and not HH.primOff then
         local ok, res = pcall(HH.primGrad, dl, a, b, c1, c2, r, alpha or 1)
         if ok and res then return end
         if not ok then
