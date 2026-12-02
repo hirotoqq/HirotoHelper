@@ -1828,7 +1828,7 @@ function HH.checkUpdates(manual)
         if tonumber(data.info.version_n) > VERSION_N then
             U.available = true
             U.status = 'Доступна версия ' .. tostring(data.info.version)
-            msg('Есть обновление! Версия: ' .. tostring(data.info.version) .. '. Обновить можно в /' .. CMD .. ' → «О скрипте».')
+            HH.toast('Доступно обновление', 'Новая версия: v' .. tostring(data.info.version) .. '. Откройте /' .. CMD .. ' → «О скрипте», чтобы обновиться.', 'info', 10)
         else
             U.available = false
             U.status = 'Установлена последняя версия'
