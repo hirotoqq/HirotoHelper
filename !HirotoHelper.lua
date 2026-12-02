@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('0.9.8')
+script_version('0.9.7')
 
 require 'lib.moonloader'
 
@@ -3706,7 +3706,9 @@ function HH.updFetch(url, path)
     local cmd = string.format('cmd /c (curl -L -f -s --max-time 40 -o "%s" "%s" || powershell -NoProfile '
         .. '-ExecutionPolicy Bypass -Command "Invoke-WebRequest -UseBasicParsing -TimeoutSec 40 -Uri \'%s\' '
         .. '-OutFile \'%s\'") && echo ok>"%s" || echo fail>"%s"', path, url, url, path, done, done)
-    if not pcall(function() HH.ffi.C.WinExec(cmd, 0) end) then return false end
+    print('[HirotoHelper] upd: запуск загрузки ' .. url)
+    if not pcall(function() HH.ffi.C.WinExec(cmd, 0) end) then print('[HirotoHelper] upd: WinExec не сработал'); return false end
+    print('[HirotoHelper] upd: процесс запущен, ожидание')
     local t0 = os.clock()
     while os.clock() - t0 < 60 do
         if HirotoEmbeddedFileSize(done) > 0 then
@@ -3715,6 +3717,7 @@ function HH.updFetch(url, path)
             local r = f and f:read('*a') or ''
             if f then f:close() end
             os.remove(done)
+            print('[HirotoHelper] upd: загрузка завершена: ' .. r:gsub('%s', ''))
             return r:find('ok', 1, true) ~= nil and HirotoEmbeddedFileSize(path) > 0
         end
         wait(100)
@@ -3738,6 +3741,7 @@ function HH.updCheck(manual)
         return
     end
     u.busy = true
+    print('[HirotoHelper] upd: проверка начата')
     lua_thread.create(function()
         local dir = getWorkingDirectory() .. '\\config'
         if not doesDirectoryExist(dir) then createDirectory(dir) end
@@ -3748,6 +3752,7 @@ function HH.updCheck(manual)
         end
         os.remove(tmp)
         u.busy = false
+        print('[HirotoHelper] upd: версия на сервере = ' .. tostring(ver))
         if not ver then
             u.state = 'error'
             if manual then msg('Не удалось проверить обновления.') end
