@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('1.0.3')
+script_version('1.0.4')
 
 require 'lib.moonloader'
 
@@ -1401,7 +1401,7 @@ local VERSION  = thisScript().version
 -- ===== Автообновление =====
 -- При каждом релизе: поднять script_version() в начале файла, VERSION_N ниже
 -- и залить такие же значения в updates.json на GitHub.
-local VERSION_N   = 6
+local VERSION_N   = 7
 local UPDATES_URL = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/updates.json'
 local SCRIPT_URL  = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/%21HirotoHelper.lua'
 local CFG_FILE = 'hirotohelper.ini'
@@ -1429,7 +1429,7 @@ end
 
 local function defMain()
     return { theme = 1, anim = true, speed = 1.0, opacity = 0.97, rounding = 14,
-             custom = false, ar = 0.55, ag = 0.36, ab = 0.96,
+             custom = false, winter = false, ar = 0.55, ag = 0.36, ab = 0.96,
              particles = true, pcount = 60, dim = 0.55,
              px = -1, py = -1, welcomed = false, fastgrad = true, autoupdate = true }
 end
@@ -1571,7 +1571,7 @@ local themes = {
       neb = 1.0, glow = 1.0, shadow = 0.0 },
 }
 
-themes.groups = { 'Зимние', 'Тёмные', 'Неоновые', 'Светлые' }
+themes.groups = { 'Тёмные', 'Неоновые', 'Светлые' }
 
 do
     local function add(grp, name, sub, bg, panel, card, text, dim, off, accent, accent2, star, neb, glow, shadow)
@@ -1668,40 +1668,6 @@ do
         {0.28,0.45,0.70}, {0.35,0.65,0.60}, {0.40,0.48,0.60}, 0.40, 0.25, 1.0)
 end
 
--- ===== Зимние темы: спокойные, минималистичные, вместо звёзд идёт мягкий снег =====
-do
-    local first = #themes + 1
-    local function add(name, sub, bg, panel, card, text, dim, off, accent, accent2, star, neb, glow, shadow)
-        themes[#themes + 1] = { grp = 'Зимние', winter = true, name = name, sub = sub, bg = bg, panel = panel,
-            card = card, text = text, dim = dim, off = off, accent = accent, accent2 = accent2, star = star,
-            neb = neb, glow = glow, shadow = shadow }
-    end
-    add('Иней', 'светлая ледяная',
-        {0.915,0.945,0.975}, {0.975,0.988,1.000}, {0.850,0.905,0.955},
-        {0.09,0.15,0.24}, {0.38,0.48,0.60}, {0.70,0.78,0.87},
-        {0.25,0.58,0.88}, {0.45,0.78,0.95}, {0.50,0.68,0.88}, 0.30, 0.20, 1.0)
-    add('Снег', 'чистая белая',
-        {0.960,0.968,0.980}, {1.000,1.000,1.000}, {0.915,0.930,0.952},
-        {0.12,0.14,0.18}, {0.45,0.50,0.58}, {0.78,0.81,0.86},
-        {0.35,0.47,0.64}, {0.55,0.68,0.84}, {0.55,0.65,0.80}, 0.20, 0.15, 1.0)
-    add('Ледник', 'холодный голубой',
-        {0.035,0.060,0.085}, {0.055,0.090,0.120}, {0.085,0.135,0.175},
-        {0.92,0.96,0.99}, {0.56,0.68,0.78}, {0.20,0.29,0.37},
-        {0.40,0.78,0.95}, {0.70,0.90,1.00}, {0.92,0.97,1.00}, 0.50, 0.55, 0.0)
-    add('Сумерки', 'синий вечер',
-        {0.050,0.055,0.100}, {0.075,0.085,0.145}, {0.110,0.125,0.205},
-        {0.94,0.95,0.99}, {0.62,0.66,0.82}, {0.23,0.26,0.42},
-        {0.58,0.65,1.00}, {0.80,0.85,1.00}, {0.92,0.94,1.00}, 0.50, 0.55, 0.0)
-    add('Хвоя', 'тихий зелёный',
-        {0.030,0.065,0.055}, {0.050,0.100,0.085}, {0.080,0.150,0.125},
-        {0.93,0.97,0.95}, {0.58,0.72,0.66}, {0.19,0.31,0.27},
-        {0.35,0.80,0.62}, {0.75,0.92,0.85}, {0.92,0.98,0.95}, 0.50, 0.55, 0.0)
-    add('Глинтвейн', 'мягкая ягодная',
-        {0.075,0.040,0.055}, {0.110,0.062,0.082}, {0.165,0.095,0.120},
-        {0.97,0.94,0.95}, {0.74,0.60,0.66}, {0.32,0.19,0.25},
-        {0.85,0.38,0.50}, {0.98,0.70,0.72}, {0.98,0.92,0.93}, 0.50, 0.55, 0.0)
-end
-
 do
     local m = ini.main
     local function num(v, lo, hi, d)
@@ -1721,6 +1687,7 @@ do
     m.px, m.py  = tonumber(m.px) or -1, tonumber(m.py) or -1
     m.anim      = bool(m.anim, true)
     m.custom    = bool(m.custom, false)
+    m.winter    = bool(m.winter, false)
     m.particles = bool(m.particles, true)
     m.welcomed  = bool(m.welcomed, false)
     m.fastgrad  = bool(m.fastgrad, true)
@@ -2252,8 +2219,7 @@ local function syncStars()
 end
 
 local function isWinter()
-    local th = themes[ini.main.theme] or themes[1]
-    return th.winter == true
+    return ini.main.winter == true
 end
 
 local function updateSpace(dt)
@@ -6730,9 +6696,6 @@ do
         activeTab  = imgui.new.int(1)
         enabled    = imgui.new.bool(true)
 
-        playerRadiusOn = imgui.new.bool(false)
-        playerRadius   = imgui.new.float(50.0)
-
         acsMine     = imgui.new.bool(false)
         acsOther    = imgui.new.bool(false)
 
@@ -6740,7 +6703,6 @@ do
 
         hideAllNameTags   = imgui.new.bool(false)
 
-        hideTracers   = imgui.new.bool(false)
         hideGuards    = imgui.new.bool(false)
         antiLoadingOn = imgui.new.bool(false)
         frameDelayOn  = imgui.new.bool(false)
@@ -6845,13 +6807,10 @@ do
 
         CONFIG_FIELDS = {
             {'enabled', enabled, CFG_BOOL},
-            {'playerRadiusOn', playerRadiusOn, CFG_BOOL},
-            {'playerRadius', playerRadius, CFG_NUMBER},
             {'acsMine', acsMine, CFG_BOOL},
             {'acsOther', acsOther, CFG_BOOL},
             {'objLavki', objLavki, CFG_BOOL},
             {'hideAllNameTags', hideAllNameTags, CFG_BOOL},
-            {'hideTracers', hideTracers, CFG_BOOL},
             {'hideGuards', hideGuards, CFG_BOOL},
             {'antiLoading', antiLoadingOn, CFG_BOOL},
             {'frameDelay', frameDelayOn, CFG_BOOL},
@@ -7142,18 +7101,6 @@ do
                     end
                 end
             end
-        end
-
-        playersRadiusActive = false
-
-        radiusHidden = {}
-
-        function showAllPlayers()
-            for ped, hidden in pairs(radiusHidden) do
-                if hidden and doesCharExist(ped) and ped ~= PLAYER_PED then setCharVisible(ped, true) end
-            end
-            radiusHidden = {}
-            playersRadiusActive = false
         end
 
         acsList = {}
@@ -7467,9 +7414,7 @@ do
             end)
             local block = false
             if ok and enabled[0] then
-                if hideTracers[0] and (ptype == 34 or ptype == 35) then
-                    block = true
-                elseif ptype == 155 and (acsMine[0] or acsOther[0]) then
+                if ptype == 155 and (acsMine[0] or acsOther[0]) then
                     block = packet155Blocked(bs, start)
                 end
             end
@@ -7787,7 +7732,6 @@ do
             applyVegetation(true)
             restoreObjects()
             restoreGuards()
-            showAllPlayers()
             objectsAddAll(nil)
             acsAppliedMine, acsAppliedOther = false, false
             restoreNameTags()
@@ -7827,27 +7771,6 @@ do
             if not ped or not doesCharExist(ped) then return end
             if not enabled[0] then return end
             syncAcs()
-            if not playerRadiusOn[0] then
-                if playersRadiusActive then showAllPlayers() end
-                return
-            end
-            local px, py, pz = getCharCoordinates(ped)
-            local radiusSq = playerRadius[0] * playerRadius[0]
-            local newHidden = {}
-            for _, p in pairs(getAllChars()) do
-                if p ~= ped and doesCharExist(p) then
-                    local ok = sampGetPlayerIdByCharHandle(p)
-                    if ok then
-                        local x, y, z = getCharCoordinates(p)
-                        local dx, dy, dz = x - px, y - py, z - pz
-                        local hide = (dx * dx + dy * dy + dz * dz) > radiusSq
-                        if radiusHidden[p] ~= hide then setCharVisible(p, not hide) end
-                        newHidden[p] = hide
-                    end
-                end
-            end
-            radiusHidden = newHidden
-            playersRadiusActive = true
         end
     end
     setfenv(chunk, env)
@@ -8413,7 +8336,7 @@ end
 
 local function resetSettings()
     local old, d = ini.main, defMain()
-    for _, k in ipairs({ 'theme', 'custom', 'ar', 'ag', 'ab', 'px', 'py', 'welcomed' }) do d[k] = old[k] end
+    for _, k in ipairs({ 'theme', 'custom', 'winter', 'ar', 'ag', 'ab', 'px', 'py', 'welcomed' }) do d[k] = old[k] end
     ini.main = d
     ui.anim[0], ui.speed[0] = d.anim, d.speed
     ui.opacity[0], ui.rounding[0] = d.opacity, d.rounding
@@ -8476,6 +8399,20 @@ local function tabSettings(w)
 end
 
 local function tabThemes(w)
+
+    Card('season', w, 0, function(iw, p)
+        pushFont(fonts.h); imgui.Text('Оформление'); popFont(fonts.h)
+        Dim('Зимняя включает мягкий снег вместо звёзд. Цвета берутся из выбранной темы', iw)
+        imgui.Dummy(V2(1, D(2)))
+        local bw = math.floor((iw - D(12)) / 2)
+        if Button('Обычная', bw, D(36), ini.main.winter and 'secondary' or 'primary', 'season_normal') then
+            if ini.main.winter then ini.main.winter = false; dirty = true end
+        end
+        imgui.SameLine(0, D(12))
+        if Button('Зимняя', bw, D(36), ini.main.winter and 'primary' or 'secondary', 'season_winter') then
+            if not ini.main.winter then ini.main.winter = true; dirty = true end
+        end
+    end)
 
     Card('acc', w, 0, function(iw, p)
         pushFont(fonts.h); imgui.Text('Свой акцентный цвет'); popFont(fonts.h)
@@ -9397,12 +9334,6 @@ FPS.tabNames = { 'Основное', 'Объекты', 'Ники', 'График
 function FPS.drawTab(i)
     local E = FPS.env
     if i == 1 then
-        HH.head('Скрытие игроков по радиусу')
-        HH.refChk('Скрывать игроков дальше радиуса', E.playerRadiusOn, function()
-            if not E.playerRadiusOn[0] then E.showAllPlayers() end
-        end)
-        if E.playerRadiusOn[0] then HH.refSlider('Радиус', E.playerRadius, 1.0, 300.0, '%.0f м') end
-        HH.gap(6)
         HH.head('Аксессуары')
         local function acsFn()
             if not E.enabled[0] then return end
@@ -9461,9 +9392,6 @@ function FPS.drawTab(i)
             if gi < #E.FX_GROUPS then HH.gap(6) end
         end
     else
-        HH.head('Трейсеры')
-        HH.refChk('Скрывать трейсеры', E.hideTracers)
-        HH.gap(6)
         HH.head('Охранники и NPC')
         HH.refChk('Поднимать охранников и NPC на +1000 по Z', E.hideGuards, function()
             if not E.hideGuards[0] then E.restoreGuards() end
