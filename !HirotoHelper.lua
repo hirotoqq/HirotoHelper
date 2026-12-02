@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('1.0.1')
+script_version('1.0.2')
 
 require 'lib.moonloader'
 
@@ -1399,9 +1399,9 @@ local CMD      = 'hh'
 local VERSION  = thisScript().version
 
 -- ===== Автообновление =====
--- При каждом релизе: поднять script_version() в начале файла,  ниже
+-- При каждом релизе: поднять script_version() в начале файла, VERSION_N ниже
 -- и залить такие же значения в updates.json на GitHub.
-local VERSION_N   = 4
+local VERSION_N   = 2
 local UPDATES_URL = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/updates.json'
 local SCRIPT_URL  = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/%21HirotoHelper.lua'
 local CFG_FILE = 'hirotohelper.ini'
@@ -1571,7 +1571,7 @@ local themes = {
       neb = 1.0, glow = 1.0, shadow = 0.0 },
 }
 
-themes.groups = { 'Тёмные', 'Неоновые', 'Светлые' }
+themes.groups = { 'Зимние', 'Тёмные', 'Неоновые', 'Светлые' }
 
 do
     local function add(grp, name, sub, bg, panel, card, text, dim, off, accent, accent2, star, neb, glow, shadow)
@@ -1666,6 +1666,40 @@ do
         {0.925,0.930,0.940}, {0.985,0.985,0.990}, {0.870,0.880,0.900},
         {0.12,0.13,0.16}, {0.42,0.45,0.50}, {0.72,0.74,0.78},
         {0.28,0.45,0.70}, {0.35,0.65,0.60}, {0.40,0.48,0.60}, 0.40, 0.25, 1.0)
+end
+
+-- ===== Зимние темы: спокойные, минималистичные, вместо звёзд идёт мягкий снег =====
+do
+    local first = #themes + 1
+    local function add(name, sub, bg, panel, card, text, dim, off, accent, accent2, star, neb, glow, shadow)
+        themes[#themes + 1] = { grp = 'Зимние', winter = true, name = name, sub = sub, bg = bg, panel = panel,
+            card = card, text = text, dim = dim, off = off, accent = accent, accent2 = accent2, star = star,
+            neb = neb, glow = glow, shadow = shadow }
+    end
+    add('Иней', 'светлая ледяная',
+        {0.915,0.945,0.975}, {0.975,0.988,1.000}, {0.850,0.905,0.955},
+        {0.09,0.15,0.24}, {0.38,0.48,0.60}, {0.70,0.78,0.87},
+        {0.25,0.58,0.88}, {0.45,0.78,0.95}, {0.50,0.68,0.88}, 0.30, 0.20, 1.0)
+    add('Снег', 'чистая белая',
+        {0.960,0.968,0.980}, {1.000,1.000,1.000}, {0.915,0.930,0.952},
+        {0.12,0.14,0.18}, {0.45,0.50,0.58}, {0.78,0.81,0.86},
+        {0.35,0.47,0.64}, {0.55,0.68,0.84}, {0.55,0.65,0.80}, 0.20, 0.15, 1.0)
+    add('Ледник', 'холодный голубой',
+        {0.035,0.060,0.085}, {0.055,0.090,0.120}, {0.085,0.135,0.175},
+        {0.92,0.96,0.99}, {0.56,0.68,0.78}, {0.20,0.29,0.37},
+        {0.40,0.78,0.95}, {0.70,0.90,1.00}, {0.92,0.97,1.00}, 0.50, 0.55, 0.0)
+    add('Сумерки', 'синий вечер',
+        {0.050,0.055,0.100}, {0.075,0.085,0.145}, {0.110,0.125,0.205},
+        {0.94,0.95,0.99}, {0.62,0.66,0.82}, {0.23,0.26,0.42},
+        {0.58,0.65,1.00}, {0.80,0.85,1.00}, {0.92,0.94,1.00}, 0.50, 0.55, 0.0)
+    add('Хвоя', 'тихий зелёный',
+        {0.030,0.065,0.055}, {0.050,0.100,0.085}, {0.080,0.150,0.125},
+        {0.93,0.97,0.95}, {0.58,0.72,0.66}, {0.19,0.31,0.27},
+        {0.35,0.80,0.62}, {0.75,0.92,0.85}, {0.92,0.98,0.95}, 0.50, 0.55, 0.0)
+    add('Глинтвейн', 'мягкая ягодная',
+        {0.075,0.040,0.055}, {0.110,0.062,0.082}, {0.165,0.095,0.120},
+        {0.97,0.94,0.95}, {0.74,0.60,0.66}, {0.32,0.19,0.25},
+        {0.85,0.38,0.50}, {0.98,0.70,0.72}, {0.98,0.92,0.93}, 0.50, 0.55, 0.0)
 end
 
 do
@@ -2218,7 +2252,24 @@ local function syncStars()
     while #stars > n do stars[#stars] = nil end
 end
 
+local function isWinter()
+    local th = themes[ini.main.theme] or themes[1]
+    return th.winter == true
+end
+
 local function updateSpace(dt)
+    if isWinter() then
+        -- снег: медленно падает вниз и чуть покачивается
+        local now = os.clock()
+        for _, s in ipairs(stars) do
+            s.y = s.y + (0.014 + s.r * 0.010) * dt
+            s.x = s.x + (s.vx * 0.5 + math.sin(now * 0.6 + s.ph) * 0.004) * dt
+            if s.y > 1.02 then s.y = -0.02; s.x = math.random() end
+            if s.x < -0.02 then s.x = 1.02 elseif s.x > 1.02 then s.x = -0.02 end
+        end
+        shoot = nil
+        return
+    end
     for _, s in ipairs(stars) do
         s.x = s.x + s.vx * dt
         s.y = s.y + s.vy * dt
@@ -2285,6 +2336,23 @@ local function drawParticles(dl, wp, W, H, R, t)
         local s = stars[i]
         s.px, s.py = wp.x + s.x * W, wp.y + s.y * H
         s.v = vis(s.px - wp.x, s.py - wp.y, W, H, R)
+    end
+
+    if isWinter() then
+        -- минималистичный снег: мягкие точки без линий и вспышек
+        for i = 1, n do
+            local s = stars[i]
+            if s.v > 0 then
+                local r = (s.r * 0.9 + 0.4) * S
+                local a = 0.35 + 0.30 * s.mix
+                if s.r > 1.7 and not lowFx then
+                    dl:AddCircleFilled(V2(s.px, s.py), r * 2.6, u32(T.star, 0.07), 14)
+                end
+                dl:AddCircleFilled(V2(s.px, s.py), r, u32(T.star, a), 10)
+            end
+        end
+        dl:PopClipRect()
+        return
     end
 
     if not lowFx then
