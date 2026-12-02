@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('1.0.2')
+script_version('1.0.3')
 
 require 'lib.moonloader'
 
@@ -1401,7 +1401,7 @@ local VERSION  = thisScript().version
 -- ===== Автообновление =====
 -- При каждом релизе: поднять script_version() в начале файла, VERSION_N ниже
 -- и залить такие же значения в updates.json на GitHub.
-local VERSION_N   = 2
+local VERSION_N   = 6
 local UPDATES_URL = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/updates.json'
 local SCRIPT_URL  = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/%21HirotoHelper.lua'
 local CFG_FILE = 'hirotohelper.ini'
@@ -1829,7 +1829,7 @@ local UPD_NEW  = getWorkingDirectory() .. '\\config\\HirotoHelper_new.lua'
 local UPD_BAK  = getWorkingDirectory() .. '\\config\\HirotoHelper_backup.lua'
 
 HH.upd = { info = nil, available = false, checking = false, applying = false,
-           apply = false, failed = false, status = '', last = '', t0 = 0, checkAt = 0, cardT0 = nil }
+           apply = false, failed = false, status = '', last = '', t0 = 0, checkAt = 0 }
 
 local function readFile(path)
     local f = io.open(path, 'rb')
@@ -1868,7 +1868,6 @@ function HH.checkUpdates(manual)
         if tonumber(data.info.version_n) > VERSION_N then
             U.available = true
             U.status = 'Доступна версия ' .. tostring(data.info.version)
-            U.cardT0 = os.clock()
             HH.toast('Доступно обновление', 'Новая версия: v' .. tostring(data.info.version) .. '. Откройте /' .. CMD .. ', раздел «О скрипте», чтобы обновиться.', 'info', 10)
         else
             U.available = false
@@ -9951,168 +9950,6 @@ imgui.OnFrame(
     end
 )
 
-
--- ===== Карточка автообновления (всплывает при обнаружении новой версии) =====
-function HH.drawUpdCard()
-    local U = HH.upd
-    local nowc = os.clock()
-    local DUR, IN, OUT = 15, 0.45, 0.35
-    local show = U.applying or (U.cardT0 and U.available and nowc - U.cardT0 < DUR + OUT)
-    if not show then U.cardLines = nil; return end
-
-    local sw = imgui.GetIO().DisplaySize.x
-    local W = math.min(D(420), sw - D(24))
-    local pad, isz, r = D(16), D(46), rad()
-    local textX = pad + isz + D(14)
-    local fdl = imgui.GetForegroundDrawList()
-    local AMBER = { 1.0, 0.72, 0.25 }
-    local col = U.applying and T.accent or AMBER
-
-    local age = U.cardT0 and (nowc - U.cardT0) or 1
-    local p = 1
-    if U.applying then p = 1
-    elseif ini.main.anim then
-        if age < IN then p = ease(age / IN)
-        elseif age > DUR then p = 1 - (age - DUR) / OUT end
-    elseif age > DUR then p = 0 end
-    p = clamp(p, 0, 1)
-
-    local clog = (U.info and type(U.info.changelog) == 'string') and U.info.changelog or ''
-    if U.applying then clog = '' end
-    if U.cardLines == nil or U.cardLog ~= clog then
-        U.cardLog = clog
-        pushFont(fonts.body)
-        U.lh = imgui.GetTextLineHeight()
-        local lines = clog ~= '' and toastWrap(clog, W - pad * 2 - D(20)) or {}
-        while #lines > 4 do table.remove(lines) end
-        U.cardLines = lines
-        popFont(fonts.body)
-        pushFont(fonts.h); U.tlh = imgui.GetTextLineHeight(); popFont(fonts.h)
-    end
-    local lines, lh, tlh = U.cardLines, U.lh, U.tlh
-    local logH = #lines > 0 and (D(14) + #lines * lh + D(6)) or 0
-    local H = pad + isz + D(10) + logH + D(12) + lh + D(18)
-
-    local x = (sw - W) / 2
-    local y = D(22) - (1 - p) * (H + D(30))
-    local a, b = V2(x, y), V2(x + W, y + H)
-    local prevA = curAlpha
-    curAlpha = p
-
-    local pulse = ini.main.anim and (0.5 + 0.5 * math.sin(animT * 3)) or 0.5
-    ShadowRect(fdl, a, b, r, 1.8)
-    GlowRect(fdl, a, b, col, 0.22 + 0.2 * pulse, r, 3, D(2))
-    fdl:AddRectFilled(a, b, u32(lerpColor(T.panel, T.card, 0.6), 0.98), r)
-    -- цветная полоса сверху
-    GradRect(fdl, V2(a.x + D(1), a.y + D(1)), V2(b.x - D(1), a.y + D(5)), col, T.accent2, D(2), 1)
-    fdl:AddRect(a, b, u32(col, 0.50), r, RC_ALL, 1)
-
-    -- иконка
-    local ic = V2(a.x + pad, a.y + pad + D(4))
-    local ib = V2(ic.x + isz, ic.y + isz)
-    fdl:AddRectFilled(ic, ib, u32(lerpColor(T.bg, col, 0.28), 0.95), D(12))
-    fdl:AddRect(ic, ib, u32(col, 0.55), D(12), RC_ALL, 1)
-    local cx, cy = ic.x + isz / 2, ic.y + isz / 2
-    local gc, th = u32(col, 1), math.max(2, D(2))
-    if U.applying then
-        for i = 0, 7 do
-            local ang = i / 8 * math.pi * 2
-            local k = 1 - ((animT * 1.6 - i / 8) % 1)
-            fdl:AddCircleFilled(V2(cx + math.cos(ang) * D(11), cy + math.sin(ang) * D(11)), D(2.6), u32(col, 0.25 + 0.75 * k), 12)
-        end
-    else
-        local off = ini.main.anim and math.sin(animT * 4) * D(2.5) or 0
-        fdl:AddLine(V2(cx, cy - D(10) + off), V2(cx, cy + D(8) + off), gc, th)
-        fdl:AddLine(V2(cx - D(8), cy + off), V2(cx, cy + D(9) + off), gc, th)
-        fdl:AddLine(V2(cx + D(8), cy + off), V2(cx, cy + D(9) + off), gc, th)
-        fdl:AddLine(V2(cx - D(10), cy + D(14)), V2(cx + D(10), cy + D(14)), gc, th)
-    end
-
-    -- заголовок и версии
-    local title = U.applying and 'Установка обновления' or 'Доступно обновление'
-    pushFont(fonts.h)
-    fdl:AddText(V2(a.x + textX, a.y + pad + D(3)), u32(T.text, 1), title)
-    popFont(fonts.h)
-    pushFont(fonts.body)
-    local vy = a.y + pad + D(3) + tlh + D(4)
-    if U.info then
-        local s1 = 'v' .. VERSION .. '   >   '
-        fdl:AddText(V2(a.x + textX, vy), u32(T.dim, 1), s1)
-        fdl:AddText(V2(a.x + textX + imgui.CalcTextSize(s1).x, vy), u32(col, 1), 'v' .. tostring(U.info.version))
-    end
-    popFont(fonts.body)
-
-    -- бейдж
-    if not U.applying then
-        pushFont(fonts.body)
-        local pt = 'NEW'
-        local ps = imgui.CalcTextSize(pt)
-        local pw, ph = ps.x + D(18), ps.y + D(6)
-        local pa = V2(b.x - pad - pw, a.y + pad + D(4))
-        local pb = V2(pa.x + pw, pa.y + ph)
-        fdl:AddRectFilled(pa, pb, u32(col, 0.95), ph / 2)
-        fdl:AddText(V2(pa.x + D(9), pa.y + D(3)), u32({ 0.12, 0.09, 0.02 }, 1), pt)
-        popFont(fonts.body)
-    end
-
-    -- список изменений
-    local yy = ic.y + isz + D(10)
-    if #lines > 0 then
-        local ba = V2(a.x + pad, yy)
-        local bb = V2(b.x - pad, yy + logH - D(2))
-        fdl:AddRectFilled(ba, bb, u32(lerpColor(T.bg, col, 0.10), 0.85), D(8))
-        fdl:AddRectFilled(ba, V2(ba.x + D(3), bb.y), u32(col, 0.9), D(2))
-        pushFont(fonts.body)
-        for j, line in ipairs(lines) do
-            fdl:AddText(V2(ba.x + D(12), ba.y + D(7) + (j - 1) * lh), u32(T.dim, 1), line)
-        end
-        popFont(fonts.body)
-        yy = yy + logH
-    end
-
-    -- подсказка
-    pushFont(fonts.body)
-    local hint = U.applying and 'Не закрывайте игру, скрипт перезагрузится сам'
-        or ('Откройте /' .. CMD .. '  >  О скрипте  >  Обновить')
-    fdl:AddText(V2(a.x + pad, yy + D(4)), u32(T.dim, 1), hint)
-    popFont(fonts.body)
-
-    -- полоса: таймер закрытия или бегущая загрузка
-    local by = b.y - D(11)
-    local bx1, bx2 = a.x + pad, b.x - pad
-    fdl:AddRectFilled(V2(bx1, by), V2(bx2, by + D(3)), u32(col, 0.15), D(2))
-    if U.applying then
-        local seg = (bx2 - bx1) * 0.35
-        local t = (animT * 0.8) % 1
-        local s0 = bx1 - seg + (bx2 - bx1 + seg) * t
-        local l, rr = math.max(bx1, s0), math.min(bx2, s0 + seg)
-        if rr > l then GradRect(fdl, V2(l, by), V2(rr, by + D(3)), col, T.accent2, D(2), 1) end
-    else
-        local rem = clamp(1 - age / DUR, 0, 1)
-        GradRect(fdl, V2(bx1, by), V2(bx1 + (bx2 - bx1) * rem, by + D(3)), col, T.accent2, D(2), 1)
-    end
-    curAlpha = prevA
-end
-
-imgui.OnFrame(
-    function()
-        local U = HH.upd
-        return U.applying or (U.cardT0 ~= nil and U.available and os.clock() - U.cardT0 < 16)
-    end,
-    function(self)
-        self.HideCursor = true
-        if not T.bg or not fonts.body then return end
-        local prevA = curAlpha
-        local snap = snapshot()
-        local ok, err = pcall(HH.drawUpdCard)
-        if not ok then
-            recover(snap)
-            HH.upd.cardT0 = nil
-            print('[HirotoHelper] карточка обновления: ' .. tostring(err))
-        end
-        curAlpha = prevA
-    end
-)
 
 imgui.OnFrame(function() return HH.mapEdit == true end, function() HH.drawMapEditor() end)
 local tabFns = { tabHome, tabFeatures, tabSettings, tabThemes, tabAbout }
