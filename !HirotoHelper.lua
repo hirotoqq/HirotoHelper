@@ -3678,12 +3678,12 @@ end
 
 -- ===== Автообновление =====
 -- Впишите свои ссылки (GitHub raw). version.txt содержит только номер версии, например 0.9.8
-HH.UPD_VERSION_URL = 'https://raw.githubusercontent.com/YOUR_USER/YOUR_REPO/main/version.txt'
-HH.UPD_SCRIPT_URL  = 'https://raw.githubusercontent.com/YOUR_USER/YOUR_REPO/main/!HirotoHelper.lua'
+HH.UPD_VERSION_URL = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/version.txt'
+HH.UPD_SCRIPT_URL  = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/!HirotoHelper.lua'
 HH.upd = { state = 'idle', latest = nil, busy = false }
 
 function HH.updConfigured()
-    return not HH.UPD_VERSION_URL:find('YOUR_USER', 1, true)
+    return not HH.UPD_VERSION_URL:find('hirotoqq', 1, true)
 end
 
 function HH.verNewer(a, b)
