@@ -3703,8 +3703,10 @@ function HH.updFetch(url, path)
     url = url .. '?t=' .. os.time()
     print('[HirotoHelper] upd: запуск загрузки ' .. url)
     local finished = false
+    local okM, mlib = pcall(require, 'moonloader')
+    local endStatus = (okM and mlib.download_status and mlib.download_status.STATUS_ENDDOWNLOADDATA) or 6
     local ok = pcall(downloadUrlToFile, url, path, function(id, status)
-        if status == dlstatus.STATUS_ENDDOWNLOADDATA then finished = true end
+        if status == endStatus then finished = true end
     end)
     if not ok then print('[HirotoHelper] upd: downloadUrlToFile не сработал'); return false end
     local t0 = os.clock()
