@@ -1795,7 +1795,7 @@ local UPD_NEW  = getWorkingDirectory() .. '\\config\\HirotoHelper_new.lua'
 local UPD_BAK  = getWorkingDirectory() .. '\\config\\HirotoHelper_backup.lua'
 
 HH.upd = { info = nil, available = false, checking = false, applying = false,
-           apply = false, status = '', t0 = 0 }
+           apply = false, failed = false, status = '', last = '', t0 = 0, checkAt = 0 }
 
 local function readFile(path)
     local f = io.open(path, 'rb')
@@ -1810,25 +1810,31 @@ function HH.checkUpdates(manual)
     if U.checking or U.applying then return end
     if not manual and not ini.main.autoupdate then return end
     U.checking, U.t0 = true, os.clock()
+    U.failed = false
     U.status = 'Проверка обновлений...'
     os.remove(UPD_JSON)
     downloadUrlToFile(UPDATES_URL, UPD_JSON, function(id, status)
         if status ~= dlstatus.STATUS_ENDDOWNLOADDATA then return end
         if not U.checking then return end
         U.checking = false
+        U.last = os.date('%H:%M:%S')
         local txt = readFile(UPD_JSON)
         os.remove(UPD_JSON)
         local ok, data = pcall(decodeJson, txt or '')
         if not ok or type(data) ~= 'table' or type(data.info) ~= 'table' or not tonumber(data.info.version_n) then
+            U.failed = true
             U.status = 'Не удалось проверить обновления'
+            print('[HirotoHelper] обновления: не удалось разобрать updates.json, ответ: ' .. tostring(txt):sub(1, 80))
             if manual then msg('Не удалось проверить обновления.') end
             return
         end
         U.info = data.info
+        print(string.format('[HirotoHelper] обновления: на сервере v%s (n=%s), у вас v%s (n=%d)',
+            tostring(data.info.version), tostring(data.info.version_n), VERSION, VERSION_N))
         if tonumber(data.info.version_n) > VERSION_N then
             U.available = true
             U.status = 'Доступна версия ' .. tostring(data.info.version)
-            HH.toast('Доступно обновление', 'Новая версия: v' .. tostring(data.info.version) .. '. Откройте /' .. CMD .. ' → «О скрипте», чтобы обновиться.', 'info', 10)
+            HH.toast('Доступно обновление', 'Новая версия: v' .. tostring(data.info.version) .. '. Откройте /' .. CMD .. ', раздел «О скрипте», чтобы обновиться.', 'info', 10)
         else
             U.available = false
             U.status = 'Установлена последняя версия'
@@ -1877,13 +1883,20 @@ end
 
 function HH.updTick()
     local U = HH.upd
+    if U.checkAt > 0 and os.clock() >= U.checkAt then
+        U.checkAt = 0
+        HH.checkUpdates(false)
+    end
     if U.apply then
         U.apply = false
         HH.applyUpdate()
     end
     if (U.checking or U.applying) and os.clock() - U.t0 > 20 then
         U.checking, U.applying = false, false
+        U.failed = true
+        U.last = os.date('%H:%M:%S')
         U.status = 'Нет ответа от сервера обновлений'
+        print('[HirotoHelper] обновления: нет ответа от сервера (таймаут 20 с)')
     end
 end
 
@@ -8554,25 +8567,119 @@ local function tabAbout(w)
 
     Card('ab_update', w, 0, function(iw)
         local U = HH.upd
-        pushFont(fonts.h); imgui.Text('Обновления'); popFont(fonts.h)
-        imgui.Dummy(V2(1, D(2)))
+        local dl = imgui.GetWindowDrawList()
+        local AMBER = { 1.0, 0.72, 0.25 }
+        local st = (U.applying and 'apply') or (U.checking and 'check') or (U.available and 'new')
+            or (U.failed and 'err') or (U.info and 'ok') or 'idle'
+        local col = ({ apply = T.accent, check = T.accent, new = AMBER, err = RED, ok = GREEN, idle = T.dim })[st]
+        local titles = { apply = 'Загрузка обновления', check = 'Проверка обновлений', new = 'Доступно обновление',
+            err = 'Не удалось проверить', ok = 'Установлена последняя версия', idle = 'Обновления' }
+
+        local p = imgui.GetCursorScreenPos()
+        local isz = D(44)
+        local a, b = p, V2(p.x + isz, p.y + isz)
+        local pulse = ini.main.anim and (0.5 + 0.5 * math.sin(animT * 3)) or 0.5
+        if st == 'new' then GlowRect(dl, a, b, col, 0.25 + 0.25 * pulse, D(11), 3, D(2)) end
+        dl:AddRectFilled(a, b, u32(lerpColor(T.bg, col, 0.28), 0.95), D(11))
+        dl:AddRect(a, b, u32(col, 0.55), D(11), RC_ALL, 1)
+        local cx, cy = p.x + isz / 2, p.y + isz / 2
+        local gc, th = u32(col, 1), math.max(2, D(2))
+        if st == 'ok' then
+            dl:AddLine(V2(cx - D(8), cy), V2(cx - D(2), cy + D(6)), gc, th)
+            dl:AddLine(V2(cx - D(2), cy + D(6)), V2(cx + D(9), cy - D(6)), gc, th)
+        elseif st == 'new' then
+            local off = ini.main.anim and math.sin(animT * 4) * D(2) or 0
+            dl:AddLine(V2(cx, cy - D(9) + off), V2(cx, cy + D(7) + off), gc, th)
+            dl:AddLine(V2(cx - D(7), cy + off), V2(cx, cy + D(8) + off), gc, th)
+            dl:AddLine(V2(cx + D(7), cy + off), V2(cx, cy + D(8) + off), gc, th)
+        elseif st == 'check' or st == 'apply' then
+            for i = 0, 7 do
+                local ang = i / 8 * math.pi * 2
+                local k = 1 - ((animT * 1.6 - i / 8) % 1)
+                dl:AddCircleFilled(V2(cx + math.cos(ang) * D(10), cy + math.sin(ang) * D(10)),
+                    D(2.5), u32(col, 0.25 + 0.75 * k), 12)
+            end
+        else
+            local glyph = (st == 'err') and '!' or 'i'
+            pushFont(fonts.h)
+            local gs = imgui.CalcTextSize(glyph)
+            dl:AddText(V2(cx - gs.x / 2, cy - gs.y / 2), gc, glyph)
+            popFont(fonts.h)
+        end
+
+        local tx = p.x + isz + D(14)
+        pushFont(fonts.h)
+        local tlh = imgui.GetTextLineHeight()
+        dl:AddText(V2(tx, p.y + D(2)), u32(T.text), titles[st])
+        popFont(fonts.h)
+        local sy = p.y + D(2) + tlh + D(3)
+        if st == 'new' and U.info then
+            local s1 = 'v' .. VERSION .. '   >   '
+            dl:AddText(V2(tx, sy), u32(T.dim), s1)
+            dl:AddText(V2(tx + imgui.CalcTextSize(s1).x, sy), u32(col), 'v' .. tostring(U.info.version))
+        else
+            local sub = ({
+                apply = 'Не закрывайте игру, скрипт перезагрузится сам',
+                check = 'Связываемся с сервером обновлений',
+                err   = 'Проверьте подключение к интернету',
+                ok    = 'Версия v' .. VERSION,
+                idle  = ini.main.autoupdate and 'Проверка начнётся после входа на сервер' or 'Автопроверка отключена',
+            })[st]
+            dl:AddText(V2(tx, sy), u32(T.dim), sub)
+        end
+
+        local pillT = (st == 'new' and 'NEW') or (st == 'ok' and 'АКТУАЛЬНО') or nil
+        if pillT then
+            local ps = imgui.CalcTextSize(pillT)
+            local pw, ph = ps.x + D(18), ps.y + D(6)
+            local pa = V2(p.x + iw - pw, p.y + D(2))
+            local pb = V2(pa.x + pw, pa.y + ph)
+            if st == 'new' then
+                dl:AddRectFilled(pa, pb, u32(col, 0.95), ph / 2)
+                dl:AddText(V2(pa.x + D(9), pa.y + D(3)), u32({ 0.12, 0.09, 0.02 }), pillT)
+            else
+                dl:AddRectFilled(pa, pb, u32(col, 0.16), ph / 2)
+                dl:AddRect(pa, pb, u32(col, 0.55), ph / 2, RC_ALL, 1)
+                dl:AddText(V2(pa.x + D(9), pa.y + D(3)), u32(col), pillT)
+            end
+        end
+
+        imgui.SetCursorScreenPos(p)
+        imgui.Dummy(V2(iw, isz))
+        imgui.Dummy(V2(1, D(8)))
+        local sp = imgui.GetCursorScreenPos()
+        dl:AddLine(sp, V2(sp.x + iw, sp.y), u32(T.accent, 0.18), 1)
+        imgui.Dummy(V2(1, D(10)))
+
+        if st == 'new' and U.info and type(U.info.changelog) == 'string' and U.info.changelog ~= '' then
+            Dim('Что нового: ' .. U.info.changelog, iw)
+            imgui.Dummy(V2(1, D(6)))
+        end
+        HH.infoRow('Установленная версия', 'v' .. VERSION, iw)
+        HH.infoRow('Последняя проверка', U.last ~= '' and U.last or '-', iw)
+        imgui.Dummy(V2(1, D(8)))
+
         local prevW = HH.curW
         HH.curW = iw
-        HH.chk('Автоматическая проверка обновлений', ini.main, 'autoupdate')
+        HH.chk('Автоматическая проверка при запуске', ini.main, 'autoupdate')
         HH.curW = prevW
-        imgui.Dummy(V2(1, D(4)))
-        local st = U.status ~= '' and U.status or 'Проверка ещё не выполнялась'
-        Dim(st, iw)
-        imgui.Dummy(V2(1, D(4)))
+        imgui.Dummy(V2(1, D(6)))
+
+        local busy = U.checking or U.applying
         if U.available and U.info then
             local bw = math.floor((iw - D(12)) / 2)
-            if Button('Обновить до v' .. tostring(U.info.version), bw, D(38), 'primary', 'upd_apply') then
-                if not U.applying then U.apply = true end
+            if Button(U.applying and 'Загрузка...' or ('Обновить до v' .. tostring(U.info.version)),
+                    bw, D(38), 'primary', 'upd_apply') then
+                if not busy then U.apply = true end
             end
             imgui.SameLine(0, D(12))
-            if Button('Проверить снова', bw, D(38), 'secondary', 'upd_check') then HH.checkUpdates(true) end
+            if Button('Проверить снова', bw, D(38), 'secondary', 'upd_check') then
+                if not busy then HH.checkUpdates(true) end
+            end
         else
-            if Button('Проверить обновления', iw, D(38), 'secondary', 'upd_check') then HH.checkUpdates(true) end
+            if Button(U.checking and 'Проверка...' or 'Проверить обновления', iw, D(38), 'secondary', 'upd_check') then
+                if not busy then HH.checkUpdates(true) end
+            end
         end
     end)
 
@@ -10685,7 +10792,7 @@ function main()
     initFeatureHotkeys()
     HH.initRuntime()
     if FPS.ok then pcall(FPS.init) end
-    HH.checkUpdates(false)
+    HH.upd.checkAt = os.clock() + 10
 
     local escConsumed = false
     local function consumeEsc()
