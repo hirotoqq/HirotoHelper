@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('0.9.7')
+script_version('0.9.8')
 
 require 'lib.moonloader'
 
@@ -8580,24 +8580,56 @@ local function tabAbout(w)
     end)
 
     Card('ab_update', w, 0, function(iw)
-        pushFont(fonts.h); imgui.Text('Обновления'); popFont(fonts.h)
         local u = HH.upd
-        local txt = ({
-            idle = 'Проверка ещё не выполнялась.',
-            latest = 'Установлена последняя версия.',
-            error = 'Не удалось проверить обновления.',
-            nolink = 'Ссылки для обновления не настроены.',
-        })[u.state]
-        if u.state == 'available' then txt = 'Доступна версия ' .. tostring(u.latest) .. ' (у вас ' .. VERSION .. ').' end
-        if u.busy then txt = 'Подождите...' end
-        Dim(txt, iw)
+        local YELLOW = {1.00, 0.76, 0.25}
+        local label, col
+        if u.busy then label, col = 'Проверка...', T.accent2
+        elseif u.state == 'available' then label, col = 'Доступна ' .. tostring(u.latest), YELLOW
+        elseif u.state == 'latest' then label, col = 'Актуальная версия', GREEN
+        elseif u.state == 'error' then label, col = 'Ошибка проверки', RED
+        elseif u.state == 'nolink' then label, col = 'Нет ссылок', RED
+        else label, col = 'Не проверялось', T.dim end
+
+        local dl = imgui.GetWindowDrawList()
+        local p0 = imgui.GetCursorScreenPos()
+        pushFont(fonts.h); imgui.Text('Обновления'); popFont(fonts.h)
+        local hh = imgui.GetItemRectMax().y - p0.y
+        local ts = imgui.CalcTextSize(label)
+        local ph, pd = D(26), D(12)
+        local pw = ts.x + pd * 2 + D(14)
+        local a1 = V2(p0.x + iw - pw, p0.y + (hh - ph) / 2)
+        local b1 = V2(a1.x + pw, a1.y + ph)
+        dl:AddRectFilled(a1, b1, u32(lerpColor(T.bg, col, 0.18)), ph / 2)
+        dl:AddRect(a1, b1, u32(col, 0.45), ph / 2, RC_ALL, 1)
+        dl:AddCircleFilled(V2(a1.x + pd, a1.y + ph / 2), D(4), u32(col), 16)
+        dl:AddText(V2(a1.x + pd + D(12), a1.y + (ph - ts.y) / 2), u32(T.text), label)
+
+        Gap(D(4))
+        HH.infoRow('Установленная версия', VERSION, iw)
+        HH.infoRow('Последняя версия', u.latest and tostring(u.latest) or '-', iw)
+        Gap(D(8))
+
         local pa = HH.ptr('bool', 'upd_auto', ini.update.auto)
-        if imgui.Checkbox('Проверять при запуске##updauto', pa) then ini.update.auto = pa[0]; dirty = true end
-        local bw = math.floor((iw - D(12)) / 2)
-        if Button('Проверить', bw, D(38), 'secondary', 'upd_check') then HH.updCheck(true) end
+        local rp = imgui.GetCursorScreenPos()
+        local lt = imgui.CalcTextSize('Проверять при запуске')
+        dl:AddText(V2(rp.x, rp.y + (tgH() - lt.y) / 2), u32(T.text), 'Проверять при запуске')
+        imgui.SetCursorScreenPos(V2(rp.x + iw - tgW(), rp.y))
+        if Toggle('upd_auto', pa, 'Автоматически проверять обновления через 15 секунд после входа в игру') then
+            ini.update.auto = pa[0]; dirty = true
+        end
+        imgui.SetCursorScreenPos(rp)
+        imgui.Dummy(V2(iw, tgH()))
+        Gap(D(8))
+
         if u.state == 'available' and not u.busy then
+            Dim('Нажмите «Обновить» - скрипт скачает новую версию и сам перезагрузится. Старая копия сохранится как .bak.', iw)
+            Gap(D(4))
+            local bw = math.floor((iw - D(12)) / 2)
+            if Button('Проверить', bw, D(38), 'secondary', 'upd_check') then HH.updCheck(true) end
             imgui.SameLine(0, D(12))
             if Button('Обновить', bw, D(38), 'primary', 'upd_install') then HH.updInstall() end
+        else
+            if Button('Проверить обновления', iw, D(38), 'secondary', 'upd_check') then HH.updCheck(true) end
         end
     end)
 
