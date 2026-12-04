@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('1.0.4')
+script_version('1.0.7')
 
 require 'lib.moonloader'
 
@@ -1401,7 +1401,7 @@ local VERSION  = thisScript().version
 -- ===== Автообновление =====
 -- При каждом релизе: поднять script_version() в начале файла, VERSION_N ниже
 -- и залить такие же значения в updates.json на GitHub.
-local VERSION_N   = 7
+local VERSION_N   = 10
 local UPDATES_URL = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/updates.json'
 local SCRIPT_URL  = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/%21HirotoHelper.lua'
 local CFG_FILE = 'hirotohelper.ini'
@@ -1431,7 +1431,8 @@ local function defMain()
     return { theme = 1, anim = true, speed = 1.0, opacity = 0.97, rounding = 14,
              custom = false, winter = false, ar = 0.55, ag = 0.36, ab = 0.96,
              particles = true, pcount = 60, dim = 0.55,
-             px = -1, py = -1, welcomed = false, fastgrad = true, autoupdate = true }
+             px = -1, py = -1, welcomed = false, fastgrad = true, autoupdate = true,
+             minimal = false, seenN = 0 }
 end
 
 local ini = inicfg.load({ main = defMain(), features = {}, bindings = {} }, CFG_FILE)
@@ -1692,6 +1693,8 @@ do
     m.welcomed  = bool(m.welcomed, false)
     m.fastgrad  = bool(m.fastgrad, true)
     m.autoupdate = bool(m.autoupdate, true)
+    m.minimal   = bool(m.minimal, false)
+    m.seenN     = tonumber(m.seenN) or 0
 end
 save()
 
@@ -1728,6 +1731,7 @@ local ui = {
     custom    = imgui.new.bool(ini.main.custom),
     accent    = imgui.new.float[3](ini.main.ar, ini.main.ag, ini.main.ab),
     particles = imgui.new.bool(ini.main.particles),
+    minimal   = imgui.new.bool(ini.main.minimal),
     pcount    = imgui.new.float(ini.main.pcount),
     dim       = imgui.new.float(ini.main.dim),
     capRandom = imgui.new.bool(ini.captcha.randomDelay == true),
@@ -1790,6 +1794,8 @@ local function msg(text, color)
 end
 HH.msg = msg
 
+function HH.animOn() return ini.main.anim and not ini.main.minimal end
+
 local dlstatus = require('moonloader').download_status
 local UPD_JSON = getWorkingDirectory() .. '\\config\\HirotoHelper_update.json'
 local UPD_NEW  = getWorkingDirectory() .. '\\config\\HirotoHelper_new.lua'
@@ -1806,7 +1812,7 @@ local function readFile(path)
     return s
 end
 
-function HH.checkUpdates(manual)
+function HH.checkUpdates(manual, quiet)
     local U = HH.upd
     if U.checking or U.applying then return end
     if not manual and not ini.main.autoupdate then return end
@@ -1826,7 +1832,7 @@ function HH.checkUpdates(manual)
             U.failed = true
             U.status = 'Не удалось проверить обновления'
             print('[HirotoHelper] обновления: не удалось разобрать updates.json, ответ: ' .. tostring(txt):sub(1, 80))
-            if manual then msg('Не удалось проверить обновления.') end
+            if manual and not quiet then msg('Не удалось проверить обновления.') end
             return
         end
         U.info = data.info
@@ -1839,7 +1845,7 @@ function HH.checkUpdates(manual)
         else
             U.available = false
             U.status = 'Установлена последняя версия'
-            if manual then msg('У вас последняя версия.') end
+            if manual and not quiet then msg('У вас последняя версия.') end
         end
     end)
 end
@@ -1924,7 +1930,7 @@ end
 local function animate(id, target, speed, init)
     local cur = anim[id]
     if cur == nil then cur = init or 0 end
-    if not ini.main.anim then anim[id] = target; return target end
+    if not HH.animOn() then anim[id] = target; return target end
     cur = cur + (target - cur) * math.min(1, frameDt * speed * ini.main.speed)
     anim[id] = cur
     return cur
@@ -1974,7 +1980,7 @@ end
 local function setShow(v)
     if v and not show then
         contentFade = 0; scrollReset = true
-        lowFx, fpsAvg, slowT = false, 1 / 60, 0
+        lowFx, fpsAvg, slowT = ini.main.minimal == true, 1 / 60, 0
     end
     if not v then
         if basePos then
@@ -2076,6 +2082,10 @@ end
 local function GradRect(dl, a, b, c1, c2, r, alpha)
     local w = b.x - a.x
     if w < 1 then return end
+    if ini.main.minimal then
+        dl:AddRectFilled(a, b, u32(lerpColor(c1, c2, 0.5), alpha or 1), r)
+        return
+    end
     if ini.main.fastgrad and not HH.primOff then
         local ok, res = pcall(HH.primGrad, dl, a, b, c1, c2, r, alpha or 1)
         if ok and res then return end
@@ -2098,6 +2108,7 @@ local function GradRect(dl, a, b, c1, c2, r, alpha)
 end
 
 local function GlowRect(dl, a, b, col, alpha, r, layers, step)
+    if ini.main.minimal then return end
     alpha = alpha * T.glow
     if alpha < 0.003 then return end
     if lowFx then layers = math.min(layers, 2) end
@@ -2109,6 +2120,7 @@ local function GlowRect(dl, a, b, col, alpha, r, layers, step)
 end
 
 local function ShadowRect(dl, a, b, r, k)
+    if ini.main.minimal then return end
     local s = T.shadow * k
     if s < 0.01 then return end
     local off, step = D(4), D(2)
@@ -2194,7 +2206,7 @@ local function setThemeInstant()
 end
 
 local function setThemeSmooth()
-    if not ini.main.anim or not T.bg then setThemeInstant(); return end
+    if not HH.animOn() or not T.bg then setThemeInstant(); return end
     Tfrom = copyPalette(T); Tto = targetPalette(); themeT = 0
 end
 
@@ -2294,7 +2306,7 @@ local function drawNebula(dl, wp, W, H, t)
 end
 
 local function drawParticles(dl, wp, W, H, R, t)
-    if not ini.main.particles then return end
+    if not ini.main.particles or ini.main.minimal then return end
     dl:PushClipRect(wp, V2(wp.x + W, wp.y + H), true)
     local n = #stars
     for i = 1, n do
@@ -2479,7 +2491,7 @@ local function Button(label, w, h, kind, id)
         dl:AddRect(a, b, u32(T.accent2, 0.32 + 0.28 * hv), rr, RC_ALL, 1)
     end
 
-    if clicked and ini.main.anim then
+    if clicked and HH.animOn() then
         local mp = imgui.GetIO().MousePos
         ripples[id] = { x = mp.x, y = mp.y, t = 0 }
     end
@@ -2518,7 +2530,7 @@ end
 
 local function StatusDot(dl, cx, cy, on)
     local col = on and GREEN or RED
-    if on and ini.main.anim then
+    if on and HH.animOn() then
         local k = (animT * 1.2) % 1
         dl:AddCircleFilled(V2(cx, cy), D(4) + k * D(7), u32(col, 0.35 * (1 - k)), 20)
     end
@@ -2569,7 +2581,7 @@ end
 
 local function stagger()
     cardIdx = cardIdx + 1
-    if not ini.main.anim then return 1 end
+    if not HH.animOn() then return 1 end
     local d = math.min(cardIdx * 0.08, 0.4)
     return ease(clamp((contentFade - d) / 0.5, 0, 1))
 end
@@ -2604,7 +2616,7 @@ local function Card(id, w, minH, fn, on)
 
     local hl = lerp(0.10, 0.85, clamp(T.shadow, 0, 1))
     local hx0, hx1 = a.x + r, b.x - r
-    if hx1 > hx0 + 4 then
+    if hx1 > hx0 + 4 and not ini.main.minimal then
         local mx, y = (hx0 + hx1) / 2, a.y + 1
         dl:AddRectFilledMultiColor(V2(hx0, y), V2(mx, y + 1),
             u32(WHITE, 0), u32(WHITE, hl), u32(WHITE, hl), u32(WHITE, 0))
@@ -8255,9 +8267,100 @@ HH.groupInfo = {
     ['Скрипты']  = 'Отдельные скрипты, встроенные в меню',
 }
 
+HH.fsBuf = imgui.new.char[64]()
+
+function HH.fsMatch(f, words)
+    if not f._hay then
+        local src = tostring(f.name) .. ' ' .. tostring(f.desc) .. ' ' .. tostring(f.group or 'Прочее')
+        local ok, s = pcall(function() return u8:decode(src) end)
+        f._hay = HH.rlower(ok and s or src)
+    end
+    for _, wd in ipairs(words) do
+        if not f._hay:find(wd, 1, true) then return false end
+    end
+    return true
+end
+
+function HH.featCard(f, w, tag)
+    local hasGear = HH.modals[f.id] and f.id ~= 'captrain'
+
+    local rw = tgW() + D(24)
+    if f.bind then rw = rw + D(166) end
+    if hasGear then rw = rw + D(40) end
+    Card('f_' .. f.id, w, D(74), function(iw, p, h)
+        pushFont(fonts.h); imgui.Text(f.name); popFont(fonts.h)
+        Gap(-D(6))
+        Dim((tag and ('[' .. tag .. '] ') or '') .. f.desc, iw - rw + D(10))
+        local tip = (f.enabled[0] and 'Выключить «' or 'Включить «') .. f.name .. '»'
+        if ToggleTR(p, w, 'f_' .. f.id, f.enabled, p.y + (h - tgH()) / 2, tip) then
+            ini.features[f.id] = f.enabled[0]; dirty = true
+            HH.featChanged(f)
+        end
+        if f.bind then showFeatureBinding(f, p, w, h) end
+        if hasGear then HH.gearButton(f, p, w, h) end
+        if f.id == 'captrain' then
+            imgui.Dummy(V2(1, D(3)))
+            if Button('Настройки', D(130), D(32), 'secondary', 'captrain_settings') then
+                HH.modalReq = 'captrain'
+            end
+        end
+    end, f.enabled[0])
+end
+
 local function tabFeatures(w)
-    imgui.SetCursorPosX(D(10))
     local groups = { 'Основное', 'Биндер', 'Прочее', 'Скрипты' }
+
+    -- поиск по функциям
+    imgui.SetCursorPosX(D(10))
+    local okh, fh = pcall(imgui.GetFrameHeight)
+    if not okh or type(fh) ~= 'number' then fh = D(30) end
+    local hasText = HH.fsBuf[0] ~= 0
+    local clearW = D(100)
+    local sw = w - D(20) - (hasText and (clearW + D(10)) or 0)
+    if HH.input('##fsearch', HH.fsBuf, 63, sw) then scrollReset = true end
+    if not hasText and HH.fsBuf[0] == 0 then
+        local mn = imgui.GetItemRectMin()
+        local okp, fp = pcall(function() return imgui.GetStyle().FramePadding end)
+        local px, py = D(8), D(4)
+        if okp and fp then px, py = fp.x, fp.y end
+        imgui.GetWindowDrawList():AddText(V2(mn.x + px, mn.y + py), u32(T.dim, 0.65), 'Поиск по функциям...')
+    end
+    if hasText then
+        imgui.SameLine(0, D(10))
+        if Button('Очистить', clearW, fh, 'secondary', 'fs_clear') then
+            HH.fsBuf[0] = 0; scrollReset = true
+        end
+    end
+    Gap(D(8))
+
+    local words = {}
+    do
+        local raw = HH.ffi.string(HH.fsBuf)
+        local okq, q = pcall(function() return HH.rlower(u8:decode(raw)) end)
+        if not okq then q = raw:lower() end
+        for wd in q:gmatch('%S+') do words[#words + 1] = wd end
+    end
+
+    if #words > 0 then
+        layoutOffset = 0
+        imgui.SetCursorPosX(D(10))
+        local res = {}
+        for _, f in ipairs(features) do
+            if HH.fsMatch(f, words) then res[#res + 1] = f end
+        end
+        pushFont(fonts.h); imgui.Text('Результаты поиска'); popFont(fonts.h)
+        imgui.SameLine(0, D(12))
+        Dim('найдено ' .. #res)
+        if #res == 0 then
+            Gap(-D(2))
+            imgui.SetCursorPosX(D(10))
+            Dim('Ничего не найдено. Попробуйте другое слово.', w)
+        end
+        for _, f in ipairs(res) do HH.featCard(f, w, f.group or 'Прочее') end
+        return
+    end
+
+    imgui.SetCursorPosX(D(10))
     local gap = D(10)
     local bw = (w - gap * (#groups - 1)) / #groups
 
@@ -8302,29 +8405,7 @@ local function tabFeatures(w)
     for _, f in ipairs(features) do
         if (f.group or 'Прочее') == group then
             count = count + 1
-            local hasGear = HH.modals[f.id] and f.id ~= 'captrain'
-
-            local rw = tgW() + D(24)
-            if f.bind then rw = rw + D(166) end
-            if hasGear then rw = rw + D(40) end
-            Card('f_' .. f.id, w, D(74), function(iw, p, h)
-                pushFont(fonts.h); imgui.Text(f.name); popFont(fonts.h)
-                Gap(-D(6))
-                Dim(f.desc, iw - rw + D(10))
-                local tip = (f.enabled[0] and 'Выключить «' or 'Включить «') .. f.name .. '»'
-                if ToggleTR(p, w, 'f_' .. f.id, f.enabled, p.y + (h - tgH()) / 2, tip) then
-                    ini.features[f.id] = f.enabled[0]; dirty = true
-                    HH.featChanged(f)
-                end
-                if f.bind then showFeatureBinding(f, p, w, h) end
-                if hasGear then HH.gearButton(f, p, w, h) end
-                if f.id == 'captrain' then
-                    imgui.Dummy(V2(1, D(3)))
-                    if Button('Настройки', D(130), D(32), 'secondary', 'captrain_settings') then
-                        HH.modalReq = 'captrain'
-                    end
-                end
-            end, f.enabled[0])
+            HH.featCard(f, w)
         end
     end
     if count == 0 then
@@ -8336,15 +8417,31 @@ end
 
 local function resetSettings()
     local old, d = ini.main, defMain()
-    for _, k in ipairs({ 'theme', 'custom', 'winter', 'ar', 'ag', 'ab', 'px', 'py', 'welcomed' }) do d[k] = old[k] end
+    for _, k in ipairs({ 'theme', 'custom', 'winter', 'ar', 'ag', 'ab', 'px', 'py', 'welcomed', 'seenN' }) do d[k] = old[k] end
     ini.main = d
     ui.anim[0], ui.speed[0] = d.anim, d.speed
     ui.opacity[0], ui.rounding[0] = d.opacity, d.rounding
     ui.particles[0], ui.pcount[0], ui.dim[0] = d.particles, d.pcount, d.dim
-    applyMetrics(); dirty = true
+    ui.minimal[0] = d.minimal
+    applyMetrics(); HH.applyMinimal(); dirty = true
+end
+
+function HH.applyMinimal()
+    lowFx = ini.main.minimal == true
+    fpsAvg, slowT = 1 / 60, 0
+    HH.conPairs = nil
+    if ini.main.minimal then setThemeInstant() end
 end
 
 local function tabSettings(w)
+    Card('set_min', w, 0, function(iw, p)
+        pushFont(fonts.h); imgui.Text('Режим минимализма'); popFont(fonts.h)
+        Dim('Без частиц и фона, без анимаций, упрощённая отрисовка. Меньше нагрузки на слабых ПК', iw - tgW() - D(12))
+        if ToggleTR(p, w, 'minimal', ui.minimal, nil, 'Отключает эффекты меню одним тумблером') then
+            ini.main.minimal = ui.minimal[0]; HH.applyMinimal(); dirty = true
+        end
+    end, ini.main.minimal)
+
     Card('set_anim', w, 0, function(iw, p)
         pushFont(fonts.h); imgui.Text('Анимации'); popFont(fonts.h)
         Dim('Плавное появление, наведение, переходы между вкладками', iw - tgW() - D(12))
@@ -8527,7 +8624,116 @@ HH.aboutDesc = {
     ['Прочее']   = 'Всё для капчи и экрана: таймер и тренировка капчи, текст после покупки, центрирование окна капчи, защита от случайных окон, плюс-чат, смена погоды и времени, серверное время, ID дома или бизнеса после покупки разрешения (Property Info), сокращения команд /fh и /fbiz.',
 }
 
+-- ===== «Что нового» (данные берутся из updates.json: info.history / info.changelog) =====
+function HH.newsEntries()
+    local info = HH.upd.info
+    local list = {}
+    if type(info) ~= 'table' then return list end
+    if type(info.history) == 'table' then
+        for _, e in ipairs(info.history) do
+            if type(e) == 'table' and e.version ~= nil then
+                local ch = {}
+                if type(e.changes) == 'table' then
+                    for _, c in ipairs(e.changes) do
+                        if type(c) == 'string' and c ~= '' then ch[#ch + 1] = c end
+                    end
+                elseif type(e.changes) == 'string' and e.changes ~= '' then
+                    ch[1] = e.changes
+                end
+                list[#list + 1] = { version = tostring(e.version), n = tonumber(e.version_n),
+                    date = type(e.date) == 'string' and e.date or '', changes = ch }
+            end
+        end
+    end
+    if #list == 0 and type(info.changelog) == 'string' and info.changelog ~= '' then
+        list[1] = { version = tostring(info.version or VERSION), n = tonumber(info.version_n),
+            date = '', changes = { info.changelog } }
+    end
+    return list
+end
+
+function HH.newsBody(iw)
+    local U = HH.upd
+    local dl = imgui.GetWindowDrawList()
+    local AMBER = { 1.0, 0.72, 0.25 }
+    pushFont(fonts.h); imgui.Text('Что нового'); popFont(fonts.h)
+    local list = HH.newsEntries()
+
+    if #list == 0 then
+        if U.checking then
+            Dim('Загружаем список изменений...', iw)
+        elseif U.failed then
+            Dim('Не удалось загрузить список изменений. Проверьте подключение к интернету.', iw)
+        else
+            Dim('Список изменений появится после проверки обновлений.', iw)
+        end
+        if not (U.checking or U.applying) then
+            imgui.Dummy(V2(1, D(4)))
+            if Button('Загрузить', D(150), D(34), 'secondary', 'news_load') then HH.checkUpdates(true, true) end
+        end
+        return
+    end
+
+    Dim('Последние изменения скрипта. Список приходит с сервера обновлений.', iw)
+    imgui.Dummy(V2(1, D(6)))
+
+    local shown = HH.newsAll and #list or math.min(#list, 3)
+    for i = 1, shown do
+        local e = list[i]
+        local p = imgui.GetCursorScreenPos()
+        local vt = 'v' .. e.version
+        pushFont(fonts.h)
+        local vs = imgui.CalcTextSize(vt)
+        dl:AddText(p, u32(T.accent2), vt)
+        popFont(fonts.h)
+
+        local tag, tcol
+        if e.n and e.n > VERSION_N then
+            tag, tcol = 'NEW', AMBER
+        elseif (e.n and e.n == VERSION_N) or e.version == VERSION then
+            tag, tcol = 'У ВАС', GREEN
+        end
+        if tag then
+            local ts = imgui.CalcTextSize(tag)
+            local pw, ph = ts.x + D(16), ts.y + D(4)
+            local a = V2(p.x + vs.x + D(10), p.y + (vs.y - ph) / 2)
+            local b = V2(a.x + pw, a.y + ph)
+            dl:AddRectFilled(a, b, u32(tcol, 0.18), ph / 2)
+            dl:AddRect(a, b, u32(tcol, 0.55), ph / 2, RC_ALL, 1)
+            dl:AddText(V2(a.x + D(8), a.y + D(2)), u32(tcol), tag)
+        end
+        if e.date ~= '' then
+            local ds = imgui.CalcTextSize(e.date)
+            dl:AddText(V2(p.x + iw - ds.x, p.y + (vs.y - ds.y) / 2), u32(T.dim), e.date)
+        end
+        imgui.Dummy(V2(iw, vs.y + D(2)))
+
+        if #e.changes == 0 then
+            Dim('Без описания.', iw)
+        else
+            for _, c in ipairs(e.changes) do Dim('•  ' .. c, iw) end
+        end
+        if i < shown then
+            imgui.Dummy(V2(1, D(6)))
+            local sp = imgui.GetCursorScreenPos()
+            dl:AddLine(sp, V2(sp.x + iw, sp.y), u32(T.accent, 0.18), 1)
+            imgui.Dummy(V2(1, D(8)))
+        end
+    end
+
+    if #list > 3 then
+        imgui.Dummy(V2(1, D(8)))
+        local label = HH.newsAll and 'Свернуть' or ('Показать ещё (' .. (#list - 3) .. ')')
+        if Button(label, iw, D(34), 'secondary', 'news_more') then HH.newsAll = not HH.newsAll end
+    end
+end
+
 local function tabAbout(w)
+    local U0 = HH.upd
+    if not U0.info and not U0.checking and not U0.applying and not HH.newsTried then
+        HH.newsTried = true
+        HH.checkUpdates(true, true)
+    end
     Card('ab_hero', w, 0, function(iw)
         HH.heroTitle(iw)
         Dim('Hiroto Helper - многофункциональный помощник для игры на Arizona RP (MoonLoader). '
@@ -8615,7 +8821,7 @@ local function tabAbout(w)
         local p = imgui.GetCursorScreenPos()
         local isz = D(44)
         local a, b = p, V2(p.x + isz, p.y + isz)
-        local pulse = ini.main.anim and (0.5 + 0.5 * math.sin(animT * 3)) or 0.5
+        local pulse = HH.animOn() and (0.5 + 0.5 * math.sin(animT * 3)) or 0.5
         if st == 'new' then GlowRect(dl, a, b, col, 0.25 + 0.25 * pulse, D(11), 3, D(2)) end
         dl:AddRectFilled(a, b, u32(lerpColor(T.bg, col, 0.28), 0.95), D(11))
         dl:AddRect(a, b, u32(col, 0.55), D(11), RC_ALL, 1)
@@ -8625,7 +8831,7 @@ local function tabAbout(w)
             dl:AddLine(V2(cx - D(8), cy), V2(cx - D(2), cy + D(6)), gc, th)
             dl:AddLine(V2(cx - D(2), cy + D(6)), V2(cx + D(9), cy - D(6)), gc, th)
         elseif st == 'new' then
-            local off = ini.main.anim and math.sin(animT * 4) * D(2) or 0
+            local off = HH.animOn() and math.sin(animT * 4) * D(2) or 0
             dl:AddLine(V2(cx, cy - D(9) + off), V2(cx, cy + D(7) + off), gc, th)
             dl:AddLine(V2(cx - D(7), cy + off), V2(cx, cy + D(8) + off), gc, th)
             dl:AddLine(V2(cx + D(7), cy + off), V2(cx, cy + D(8) + off), gc, th)
@@ -8719,6 +8925,8 @@ local function tabAbout(w)
             end
         end
     end)
+
+    Card('ab_news', w, 0, function(iw) HH.newsBody(iw) end)
 
     Card('ab_creator', w, 0, function(iw)
         pushFont(fonts.h); imgui.Text('Создатель'); popFont(fonts.h)
@@ -9746,13 +9954,13 @@ imgui.OnFrame(
         local dt = math.min(imgui.GetIO().DeltaTime, 0.1)
         local on = featureEnabled('captrain')
 
-        local spd = (ini.main.anim and 1 or 100) * ini.main.speed
+        local spd = (HH.animOn() and 1 or 100) * ini.main.speed
         HH.ib = clamp(HH.ib + (on and 1 or -1) * dt * 2.2 * spd, 0, 1)
         if HH.ib <= 0 and not on then return end
         local prevA, prevT = curAlpha, animT
         local ipa = HH.ib
         curAlpha = ipa * ipa * ipa * (ipa * (ipa * 6 - 15) + 10)
-        animT = ini.main.anim and now() or 0
+        animT = HH.animOn() and now() or 0
         local snap = snapshot()
         local ok, err = pcall(HH.drawCapBar)
         if not ok then
@@ -9819,7 +10027,7 @@ function HH.drawToasts()
         end
         local age = nowc - t.t0
         local p = 1
-        if ini.main.anim then
+        if HH.animOn() then
             if age < IN then p = ease(age / IN)
             elseif age > t.dur then p = 1 - (age - t.dur) / OUT end
         elseif age > t.dur then p = 0 end
@@ -10029,7 +10237,7 @@ local function drawContent(H, CW, dt)
                     scrollTarget = scrollTarget - wheel * D(90)
                 end
                 scrollTarget = clamp(scrollTarget, 0, maxY)
-                if ini.main.anim then
+                if HH.animOn() then
                     scrollCur = scrollCur + (scrollTarget - scrollCur) * math.min(1, dt * 14 * ini.main.speed)
                     if math.abs(scrollTarget - scrollCur) < 0.4 then scrollCur = scrollTarget end
                 else
@@ -10388,7 +10596,7 @@ function HH.wPageInfo(dl, wp, W, H, t, ws, pg, ox, step)
             local sy = r.a.y + ch / 2
             local ex, ey = cx + r.side * D(50), my
             dl:AddLine(V2(sx, sy), V2(ex, ey), u32(T.accent, 0.28 * r.e), 1.5)
-            if ini.main.anim and not lowFx then
+            if HH.animOn() and not lowFx then
                 local u = (t * 0.4 + ((r.side == 1) and 0.5 or 0)) % 1
                 dl:AddCircleFilled(V2(sx + (ex - sx) * u, sy + (ey - sy) * u), D(3),
                     u32(T.accent2, 0.9 * r.e * math.sin(u * math.pi)), 10)
@@ -10465,7 +10673,7 @@ function HH.wPageEnd(dl, wp, W, H, t, ws, pg, ox)
             local capX = a.x + (kw - capW) / 2
             local capY = a.y + D(18)
             local press = 0
-            if ini.main.anim then press = math.max(0, math.sin(t * 1.8 + i * 1.3)) ^ 10 * D(3) end
+            if HH.animOn() then press = math.max(0, math.sin(t * 1.8 + i * 1.3)) ^ 10 * D(3) end
             dl:AddRectFilled(V2(capX, capY + D(4)), V2(capX + capW, capY + capH + D(4)),
                 u32(lerpColor(T.bg, T.accent, 0.12)), D(9))
             dl:AddRectFilled(V2(capX, capY + press), V2(capX + capW, capY + capH + press),
@@ -10573,13 +10781,13 @@ function HH.wDraw(dl, wp, W, H, R, t, ws, wl)
 end
 
 function HH.drawWelcome(wp, W, H, R, dt, t)
-    HH.wl = math.min(1, HH.wl + dt * (ini.main.anim and 1.4 or 100) * ini.main.speed)
+    HH.wl = math.min(1, HH.wl + dt * (HH.animOn() and 1.4 or 100) * ini.main.speed)
     local wl = ease(HH.wl)
     if not HH.ws then
         HH.ws = { step = 1, goal = 1, t = 0, out = 0, dir = 1, bx = 0.18 }
     end
     local ws = HH.ws
-    local spd = (ini.main.anim and 1 or 100) * ini.main.speed
+    local spd = (HH.animOn() and 1 or 100) * ini.main.speed
     if ws.goal ~= ws.step then
         ws.out = math.min(1, ws.out + dt * 6 * spd)
         if ws.out >= 1 then ws.step = ws.goal; ws.out = 0; ws.t = 0 end
@@ -10616,7 +10824,7 @@ imgui.OnFrame(
         curAlpha = 1
         if resetArm > 0 then resetArm = resetArm - dt end
 
-        if ini.main.anim then
+        if HH.animOn() then
             local step = dt / (OPEN_DUR / ini.main.speed)
             if show then openT = math.min(1, openT + step)
             else openT = math.max(0, openT - step * 1.4) end
@@ -10630,7 +10838,7 @@ imgui.OnFrame(
         fade = openT * openT * (3 - 2 * openT)
         baseAlpha = fade
         local slide = (1 - ease(openT)) * D(36)
-        local t = ini.main.anim and now() or 0
+        local t = HH.animOn() and now() or 0
         animT = t
 
         monitorFps(rawdt, dt)
@@ -10642,7 +10850,7 @@ imgui.OnFrame(
         end
 
         syncStars()
-        if ini.main.anim and ini.main.particles then updateSpace(dt) end
+        if HH.animOn() and ini.main.particles then updateSpace(dt) end
 
         local sw, sh = getScreenResolution()
         WIN_W, WIN_H = math.min(D(900), sw - 40), math.min(D(580), sh - 40)
@@ -10818,6 +11026,13 @@ function main()
     HH.initRuntime()
     if FPS.ok then pcall(FPS.init) end
     HH.upd.checkAt = os.clock() + 10
+    do
+        local seen = ini.main.seenN or 0
+        if seen > 0 and seen < VERSION_N then
+            HH.toast('Hiroto Helper обновлён', 'Версия v' .. VERSION .. '. Что нового - во вкладке «О скрипте».', 'info', 10)
+        end
+        if seen ~= VERSION_N then ini.main.seenN = VERSION_N; dirty = true end
+    end
 
     local escConsumed = false
     local function consumeEsc()
