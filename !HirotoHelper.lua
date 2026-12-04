@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('1.0.5')
+script_version('1.0.6')
 
 require 'lib.moonloader'
 
@@ -1401,7 +1401,7 @@ local VERSION  = thisScript().version
 -- ===== Автообновление =====
 -- При каждом релизе: поднять script_version() в начале файла, VERSION_N ниже
 -- и залить такие же значения в updates.json на GitHub.
-local VERSION_N   = 8
+local VERSION_N   = 9
 local UPDATES_URL = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/updates.json'
 local SCRIPT_URL  = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/%21HirotoHelper.lua'
 local CFG_FILE = 'hirotohelper.ini'
@@ -1485,7 +1485,7 @@ HH.ini = ini
 -- https://hirotohelper-default-rtdb.europe-west1.firebasedatabase.app
 -- Пока строка пустая, вкладка «Рекорды» работает только с личной статистикой.
 HH.LB_URL = 'https://hiroto-helper-default-rtdb.firebaseio.com/'
-HH.LB_TOP = 50
+HH.LB_TOP = 5
 HH.save = save
 HH.dec = function(s) return u8:decode(s) end
 
@@ -1518,8 +1518,11 @@ do
     HH.clamp(ini.captcha, 'purchaseDelay', 0, 5000)
     HH.clamp(ini.captcha, 'zeroChance', 0.1, 1.0)
 
-    HH.sect('train', { count = 0, ok = 0, fail = 0, bestMs = 0, streak = 0, bestStreak = 0, recent = '',
-        share = false, asked = false, sentOk = 0, lastSend = 0 })
+    HH.sect('train', { bestMs = 0, bestCode = '', bestFirst = 0, name = '', share = false, asked = false,
+        lastSend = 0 })
+    if ini.train.bestMs > 0 and not tostring(ini.train.bestCode):match('^c%d%d%d%d%d$') then
+        ini.train.bestMs, ini.train.bestFirst = 0, 0
+    end
 
     HH.sect('eject', { interval = 100, autooff = true, suppress = false, chatsucc = false, succtext = '',
         useignore = true, ignorelist = '', dist = 10.0, onlyMine = true })
@@ -3375,6 +3378,7 @@ end
 function HH.trainAbort()
     local tr = HH.train
     tr.code = nil
+    tr.first = nil
     tr.btn, tr.inp = 0, ''
     tr.busy = false
     tr.dialogAt = 0
@@ -3458,6 +3462,7 @@ function HH.trainShow()
     end
     tr.code = code
     tr.start = os.clock()
+    tr.first = nil
     HH.trainDialog()
 end
 
@@ -3475,6 +3480,7 @@ function HH.trainFinish(button, input)
     if not tr.code then return end
 
     local code = tr.code
+    local first = tr.first
     local dt = os.clock() - tr.start
     input = tostring(input or '')
 
@@ -3487,12 +3493,12 @@ function HH.trainFinish(button, input)
     if input == code then
         HH.captchaOk(dt)
         HH.showTimer(dt, input, true)
-        if HH.lbRecord then pcall(HH.lbRecord, true, dt) end
+        if HH.lbRecord then pcall(HH.lbRecord, true, dt, code, first) end
     else
         ini.captcha.ncode = ini.captcha.ncode + 1
         dirty = true
         HH.showTimer(dt, input, false, code)
-        if HH.lbRecord then pcall(HH.lbRecord, false, dt) end
+        if HH.lbRecord then pcall(HH.lbRecord, false, dt, code, first) end
     end
 end
 
@@ -3504,6 +3510,13 @@ function HH.tickCaptcha()
     end
     local tr = HH.train
     if not tr.code then return end
+    if not tr.first and tr.dialogAt and tr.dialogAt > 0 and sampIsDialogActive() then
+        local okd, did = pcall(sampGetCurrentDialogId)
+        if okd and did == HH.TRAIN_DLG then
+            local okt, txt = pcall(sampGetCurrentDialogEditboxText)
+            if okt and type(txt) == 'string' and #txt > 0 then tr.first = os.clock() - tr.start end
+        end
+    end
     local ok, result, button, _, input = pcall(sampHasDialogRespond, HH.TRAIN_DLG)
     if not ok or not result then
 
@@ -8746,6 +8759,8 @@ function HH.newsBody(iw)
 end
 
 -- ===== Онлайн-таблица рекордов тренировки капчи (Firebase Realtime Database) =====
+-- В таблице у каждого игрока одна запись: лучший результат, какая была капча
+-- и через сколько после появления капчи был введён первый символ.
 HH.lb = { rows = nil, loading = false, t0 = 0, at = -1000, err = nil, upd = nil,
           sending = false, sendT0 = 0, sendErr = nil }
 HH.lbf = {
@@ -8761,60 +8776,48 @@ end
 
 function HH.fmtSec(ms) return string.format('%.3f с', ms / 1000) end
 
-function HH.lbKey(nick)
-    return (tostring(nick):gsub('[%.%$#%[%]/%%%s]', '_'):sub(1, 32))
+-- имя игрока в рейтинге (CP1251), nil если слишком короткое
+function HH.lbName()
+    local n = tostring(ini.train.name or '')
+    n = n:gsub('%c', '')
+    n = n:gsub('^%s+', '')
+    n = n:gsub('%s+$', '')
+    n = n:sub(1, 24)
+    if #n < 3 then return nil end
+    return n
 end
 
-function HH.trRecent()
-    local t = {}
-    for v in tostring(ini.train.recent):gmatch('%d+') do t[#t + 1] = tonumber(v) end
-    return t
+-- ключ записи в базе: имя без учёта регистра, в hex (безопасно для любых букв)
+function HH.lbKey(name)
+    local low = HH.rlower(name)
+    low = low:gsub('%s+', ' ')
+    return (u8(low):gsub('.', function(c) return string.format('%02x', c:byte()) end))
 end
 
-function HH.trAvg()
-    local t = HH.trRecent()
-    if #t == 0 then return 0 end
-    local s = 0
-    for _, v in ipairs(t) do s = s + v end
-    return math.floor(s / #t + 0.5)
-end
-
-function HH.trReset()
-    local tr = ini.train
-    tr.count, tr.ok, tr.fail, tr.bestMs, tr.streak, tr.bestStreak = 0, 0, 0, 0, 0, 0
-    tr.recent, tr.sentOk = '', 0
-    dirty = true
+-- код капчи хранится с префиксом, чтобы ini не съел ведущие нули
+function HH.trCode()
+    return tostring(ini.train.bestCode or ''):match('^c(%d%d%d%d%d)$')
 end
 
 -- вызывается после каждой попытки в тренировке капчи
-function HH.lbRecord(ok, dt)
+function HH.lbRecord(ok, dt, code, first)
+    if not ok then return end
     local tr = ini.train
-    tr.count = tr.count + 1
-    dirty = true
-    if not ok then
-        tr.fail = tr.fail + 1
-        tr.streak = 0
-        return
-    end
-    tr.ok = tr.ok + 1
-    tr.streak = tr.streak + 1
-    if tr.streak > tr.bestStreak then tr.bestStreak = tr.streak end
     local ms = math.max(1, math.floor(dt * 1000 + 0.5))
-    local rec = HH.trRecent()
-    rec[#rec + 1] = ms
-    while #rec > 10 do table.remove(rec, 1) end
-    tr.recent = table.concat(rec, ',')
+    if tr.bestMs ~= 0 and ms >= tr.bestMs then return end
 
-    local isBest = tr.bestMs == 0 or ms < tr.bestMs
-    if isBest then
-        local first = tr.bestMs == 0
-        tr.bestMs = ms
-        if not first then HH.toast('Новый рекорд', 'Лучшее время тренировки: ' .. HH.fmtSec(ms), 'info', 5) end
+    local firstEver = tr.bestMs == 0
+    tr.bestMs = ms
+    tr.bestCode = 'c' .. tostring(code or '')
+    tr.bestFirst = first and math.min(ms, math.floor(first * 1000 + 0.5)) or 0
+    dirty = true
+    if not firstEver then
+        HH.toast('Новый рекорд', 'Лучшее время тренировки: ' .. HH.fmtSec(ms), 'info', 5)
     end
 
     if HH.lbReady() then
         if tr.share then
-            if isBest or (tr.ok - tr.sentOk >= 10 and os.time() - tr.lastSend >= 60) then HH.lbSend() end
+            HH.lbSend()
         elseif not tr.asked then
             tr.asked = true
             HH.toast('Онлайн-таблица рекордов', 'Хотите попасть в рейтинг? Включите участие во вкладке «Рекорды».', 'info', 9)
@@ -8824,17 +8827,20 @@ end
 
 function HH.lbSend()
     local L, tr = HH.lb, ini.train
-    if L.sending or not HH.lbReady() or tr.bestMs < 500 then return end
-    local nick = HH.playerName()
-    if not nick then L.sendErr = 'Не удалось определить игровой ник'; return end
-    local body = encodeJson({ nick = nick, best = tr.bestMs, avg = HH.trAvg(), ok = tr.ok, fail = tr.fail,
-        streak = tr.bestStreak, t = os.time(), v = VERSION })
+    if L.sending or not HH.lbReady() then return end
+    local code = HH.trCode()
+    if tr.bestMs < 500 or not code then return end
+    local name = HH.lbName()
+    if not name then L.sendErr = 'Введите имя в рейтинге (от 3 символов)'; return end
+
+    local data = { name = u8(name), best = tr.bestMs, code = code, t = os.time(), v = VERSION }
+    if tr.bestFirst > 0 then data.first = tr.bestFirst end
     local f = io.open(HH.lbf.BODY, 'wb')
     if not f then L.sendErr = 'Не удалось записать временный файл'; return end
-    f:write(body); f:close()
+    f:write(encodeJson(data)); f:close()
     os.remove(HH.lbf.RESP); os.remove(HH.lbf.DONE)
 
-    local url = HH.LB_URL .. '/lb/' .. HH.lbKey(nick) .. '.json'
+    local url = HH.LB_URL .. '/lb/' .. HH.lbKey(name) .. '.json'
     local cmd = string.format([==[cmd /c (curl.exe -s -m 15 -X PUT -H "Content-Type: application/json" --data-binary "@%s" "%s" -o "%s" || powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-RestMethod -Method Put -Uri '%s' -ContentType 'application/json' -Body ([IO.File]::ReadAllText('%s')) | ConvertTo-Json -Depth 5 | Out-File -Encoding ascii '%s'") && echo ok>"%s" || echo fail>"%s"]==],
         HH.lbf.BODY, url, HH.lbf.RESP, url, HH.lbf.BODY, HH.lbf.RESP, HH.lbf.DONE, HH.lbf.DONE)
 
@@ -8874,13 +8880,13 @@ function HH.lbFetch(force)
         end
         local rows = {}
         if type(data) == 'table' then
-            for _, v in pairs(data) do
-                if type(v) == 'table' and tonumber(v.best) and type(v.nick) == 'string' then
-                    local nick = v.nick:gsub('%c', ''):sub(1, 24)
-                    if nick ~= '' then
-                        rows[#rows + 1] = { nick = nick, best = tonumber(v.best), avg = tonumber(v.avg) or 0,
-                            ok = tonumber(v.ok) or 0, fail = tonumber(v.fail) or 0,
-                            streak = tonumber(v.streak) or 0, t = tonumber(v.t) or 0 }
+            for key, v in pairs(data) do
+                if type(v) == 'table' and tonumber(v.best) and type(v.name) == 'string' then
+                    local name = v.name:gsub('%c', ''):sub(1, 24)
+                    if name ~= '' then
+                        local code = type(v.code) == 'string' and v.code:match('^%d%d%d%d%d$') or nil
+                        rows[#rows + 1] = { key = tostring(key), name = name, best = tonumber(v.best),
+                            code = code, first = tonumber(v.first) or 0, t = tonumber(v.t) or 0 }
                     end
                 end
             end
@@ -8889,12 +8895,17 @@ function HH.lbFetch(force)
             if a.best ~= b.best then return a.best < b.best end
             return a.t < b.t
         end)
+        while #rows > HH.LB_TOP do table.remove(rows) end
         L.rows, L.upd = rows, os.date('%H:%M:%S')
     end)
 end
 
 function HH.lbTick()
     local L = HH.lb
+    if HH.nameSendAt and os.clock() >= HH.nameSendAt then
+        HH.nameSendAt = nil
+        if ini.train.share then HH.lbSend() end
+    end
     if L.loading and os.clock() - L.t0 > 20 then
         L.loading = false
         L.err = 'Нет ответа от сервера'
@@ -8906,12 +8917,12 @@ function HH.lbTick()
         local resp = readFile(HH.lbf.RESP) or ''
         os.remove(HH.lbf.DONE); os.remove(HH.lbf.RESP); os.remove(HH.lbf.BODY)
         if done:find('ok') and resp ~= '' and not resp:find('rror') then
-            ini.train.lastSend, ini.train.sentOk = os.time(), ini.train.ok
+            ini.train.lastSend = os.time()
             dirty = true
             L.sendErr = nil
             HH.lbFetch(true)
         elseif resp:find('Permission denied') then
-            L.sendErr = 'Сервер отклонил результат'
+            L.sendErr = 'Сервер отклонил результат (возможно, у этого имени уже есть рекорд лучше)'
         else
             L.sendErr = 'Не удалось отправить результат. Проверьте подключение к интернету.'
         end
@@ -8926,41 +8937,30 @@ local function tabRecords(w)
     local ready = HH.lbReady()
     if ready then HH.lbFetch(false) end
 
-    Card('rec_me', w, 0, function(iw)
-        pushFont(fonts.h); imgui.Text('Моя статистика'); popFont(fonts.h)
-        Dim('Результаты режима «Тренировка капчи». В рекорды идут только верно введённые коды.', iw)
-        imgui.Dummy(V2(1, D(4)))
-        local avg = HH.trAvg()
-        HH.infoRow('Лучшее время', tr.bestMs > 0 and HH.fmtSec(tr.bestMs) or '-', iw)
-        HH.infoRow('Среднее за последние 10', avg > 0 and HH.fmtSec(avg) or '-', iw)
-        HH.infoRow('Попыток всего', tostring(tr.count), iw)
-        HH.infoRow('Точность', tr.count > 0 and string.format('%.1f%%', tr.ok / tr.count * 100) or '-', iw)
-        HH.infoRow('Серия верных', string.format('сейчас %d, лучшая %d', tr.streak, tr.bestStreak), iw)
-        imgui.Dummy(V2(1, D(8)))
-        local armed = (HH.recArm or 0) > os.clock()
-        if Button(armed and 'Нажми ещё раз' or 'Сбросить мою статистику', iw, D(36), 'danger', 'rec_reset') then
-            if armed then HH.recArm = 0; HH.trReset() else HH.recArm = os.clock() + 3 end
-        end
-    end)
-
     Card('rec_share', w, 0, function(iw)
         pushFont(fonts.h); imgui.Text('Онлайн-рейтинг'); popFont(fonts.h)
         if not ready then
             Dim('Онлайн-таблица пока не подключена в этой сборке скрипта.', iw)
             return
         end
-        Dim('Если участие включено, при новом рекорде и раз в несколько попыток отправляются: игровой ник, '
-            .. 'лучшее и среднее время, число попыток и лучшая серия. Больше ничего не передаётся.', iw)
-        imgui.Dummy(V2(1, D(4)))
+        Dim('Рейтинг ведётся по имени, а не по нику на сервере: на любых серверах и аккаунтах '
+            .. 'результаты идут одному игроку. Отправляются имя, лучшее время, капча и время первого символа.', iw)
+        imgui.Dummy(V2(1, D(6)))
         local prevW = HH.curW
         HH.curW = iw
+        if HH.text('Имя в рейтинге', tr, 'name', 64, D(240)) then
+            if tr.share then HH.nameSendAt = os.clock() + 2 end
+        end
+        imgui.Dummy(V2(1, D(2)))
         HH.chk('Участвовать в онлайн-рейтинге', tr, 'share', function()
-            if tr.share and tr.bestMs >= 500 then HH.lbSend() end
+            if tr.share then HH.lbSend() end
         end)
         HH.curW = prevW
+
         local st
         if L.sending then st = 'Отправка результата...'
         elseif L.sendErr then st = L.sendErr
+        elseif tr.share and not HH.lbName() then st = 'Введите имя в рейтинге (от 3 символов), иначе результат не отправится.'
         elseif tr.share and tr.lastSend > 0 then st = 'Последняя отправка: ' .. os.date('%H:%M:%S', tr.lastSend)
         end
         if st then imgui.Dummy(V2(1, D(4))); Dim(st, iw) end
@@ -8968,12 +8968,12 @@ local function tabRecords(w)
 
     Card('rec_top', w, 0, function(iw)
         local dl = imgui.GetWindowDrawList()
-        pushFont(fonts.h); imgui.Text('Топ игроков'); popFont(fonts.h)
+        pushFont(fonts.h); imgui.Text('Топ-' .. HH.LB_TOP); popFont(fonts.h)
         if not ready then
             Dim('Таблица недоступна: сервер не подключён.', iw)
             return
         end
-        Dim('Лучшее время ввода капчи в тренировке. Показаны первые ' .. HH.LB_TOP .. ' игроков.', iw)
+        Dim('Лучшие результаты тренировки капчи: время, код капчи и момент ввода первого символа.', iw)
         imgui.Dummy(V2(1, D(4)))
         if Button(L.loading and 'Загрузка...' or 'Обновить', D(140), D(32), 'secondary', 'rec_refresh') then
             HH.lbFetch(true)
@@ -8998,12 +8998,12 @@ local function tabRecords(w)
             return
         end
 
-        local me = HH.playerName()
-        me = me and me:lower() or nil
+        local myName = HH.lbName()
+        local myKey = myName and HH.lbKey(myName) or nil
         local rh = D(30)
         local p0 = imgui.GetCursorScreenPos()
         local lh = imgui.GetTextLineHeight()
-        local accR, avgR, bestR = iw - D(10), iw - D(96), iw - D(196)
+        local firstR, codeR, bestR = iw - D(10), iw - D(124), iw - D(208)
         local function rtext(x, y, s, col)
             local ts = imgui.CalcTextSize(s)
             dl:AddText(V2(p0.x + x - ts.x, y), col, s)
@@ -9013,37 +9013,30 @@ local function tabRecords(w)
         local ty = p0.y + (rh - lh) / 2
         dl:AddText(V2(p0.x + D(12), ty), dim, '#')
         dl:AddText(V2(p0.x + D(56), ty), dim, 'Игрок')
-        rtext(bestR, ty, 'Лучшее', dim)
-        rtext(avgR, ty, 'Среднее', dim)
-        rtext(accR, ty, 'Точность', dim)
+        rtext(bestR, ty, 'Результат', dim)
+        rtext(codeR, ty, 'Капча', dim)
+        rtext(firstR, ty, '1-й символ', dim)
         dl:AddLine(V2(p0.x, p0.y + rh - 1), V2(p0.x + iw, p0.y + rh - 1), u32(T.accent, 0.18), 1)
 
         local medal = { { 1.0, 0.82, 0.30 }, { 0.78, 0.82, 0.90 }, { 0.85, 0.55, 0.30 } }
-        local found = false
         for i, r in ipairs(rows) do
             local ry = p0.y + i * rh
-            local own = me ~= nil and r.nick:lower() == me
+            local own = myKey ~= nil and r.key == myKey
             if own then
-                found = true
                 dl:AddRectFilled(V2(p0.x, ry + 1), V2(p0.x + iw, ry + rh - 1), u32(T.accent, 0.18), D(8))
             elseif i % 2 == 0 then
                 dl:AddRectFilled(V2(p0.x, ry + 1), V2(p0.x + iw, ry + rh - 1), u32(T.bg, 0.25), D(8))
             end
             local y = ry + (rh - lh) / 2
-            local pc = medal[i] and u32(medal[i]) or dim
-            dl:AddText(V2(p0.x + D(12), y), pc, tostring(i))
-            dl:AddText(V2(p0.x + D(56), y), u32(own and T.accent2 or T.text), r.nick)
+            dl:AddText(V2(p0.x + D(12), y), medal[i] and u32(medal[i]) or dim, tostring(i))
+            dl:AddText(V2(p0.x + D(56), y), u32(own and T.accent2 or T.text), r.name)
             rtext(bestR, y, HH.fmtSec(r.best), u32(medal[i] or T.text))
-            rtext(avgR, y, r.avg > 0 and HH.fmtSec(r.avg) or '-', dim)
-            local tot = r.ok + r.fail
-            rtext(accR, y, tot > 0 and string.format('%.0f%%', r.ok / tot * 100) or '-', dim)
+            rtext(codeR, y, r.code or '-', u32(T.text))
+            rtext(firstR, y, r.first > 0 and HH.fmtSec(r.first) or '-', dim)
         end
         imgui.Dummy(V2(iw, rh * (#rows + 1)))
         imgui.Dummy(V2(1, D(4)))
-        Dim(string.format('Игроков в таблице: %d. Обновлено: %s', #rows, L.upd or '-'), iw)
-        if not found and tr.share and tr.bestMs > 0 then
-            Dim('Вас нет в первой ' .. HH.LB_TOP .. '. Улучшайте время!', iw)
-        end
+        Dim('Обновлено: ' .. (L.upd or '-'), iw)
     end)
 end
 
@@ -9098,7 +9091,7 @@ local function tabAbout(w)
             'Модули скрипта, разделённые на «Основное», «Биндер», «Прочее» и «Скрипты». Здесь включаются функции, назначаются бинды и открываются настройки.',
             'Анимации, космический фон, частицы, прозрачность и скругление окна.',
             'Готовые цветовые схемы (тёмные, неоновые, светлые) и свой акцентный цвет.',
-            'Лучшее время тренировки капчи, личная статистика и онлайн-таблица игроков.',
+            'Онлайн-таблица лучших результатов тренировки капчи.',
             'Описание скрипта, список изменений, управление и сведения об авторе.',
         }
         local dl = imgui.GetWindowDrawList()
