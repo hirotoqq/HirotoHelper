@@ -1449,6 +1449,7 @@ for k, v in pairs(defMain()) do
 end
 local dirty = false
 local function save() local ok = inicfg.save(ini, CFG_FILE); dirty = false; return ok end
+HH = HH or {}
 function HH.dirtyTick()
     if not dirty then HH.dirtySince = nil; return end
     local now = os.clock()
@@ -2012,7 +2013,14 @@ function HH.primGrad(dl, a, b, c1, c2, r, alpha)
     local vp0, ip0, base = dl._VtxWritePtr, dl._IdxWritePtr, dl._VtxCurrentIdx
     if not reserve or vp0 == nil or ip0 == nil or not base then return false end
     if not HH.uvx then
-        local uv = dl._Data.TexUvWhitePixel
+        local uv
+        local ok1, r1 = pcall(function() return imgui.GetFontTexUvWhitePixel() end)
+        if ok1 and r1 then uv = r1 end
+        if not uv then
+            local ok2, r2 = pcall(function() return imgui.GetIO().Fonts.TexUvWhitePixel end)
+            if ok2 and r2 then uv = r2 end
+        end
+        if not uv then HH.primOff = true; return false end
         HH.uvx, HH.uvy = uv.x, uv.y
     end
 
