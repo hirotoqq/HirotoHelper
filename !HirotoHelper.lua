@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('1.0.10')
+script_version('1.0.13')
 
 require 'lib.moonloader'
 
@@ -1401,7 +1401,7 @@ local VERSION  = thisScript().version
 -- ===== Автообновление =====
 -- При каждом релизе: поднять script_version() в начале файла, VERSION_N ниже
 -- и залить такие же значения в updates.json на GitHub.
-local VERSION_N   = 13
+local VERSION_N   = 16
 local UPDATES_URL = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/updates.json'
 local SCRIPT_URL  = 'https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/%21HirotoHelper.lua'
 local CFG_FILE = 'hirotohelper.ini'
@@ -1539,7 +1539,7 @@ do
     HH.sect('cmds', { stime = 'stime', sweather = 'sweather', lock = false, hour = 12, weather = 1, lockH = -1, lockW = -1 })
     HH.sect('limit', { first = 30, second = 0 })
     HH.sect('fogdist', { active = false })
-    HH.sect('wpline', { markerSegments = 24, autoRotate = true, showDistance = true })
+    HH.sect('wpline', { markerSegments = 24, autoRotate = true, autoRemove = true, showDistance = true })
     HH.sect('fastmap', { hold = true })
     HH.msDef = {
         chat = true, dialogs = true, textdraws = true, texts3d = true, cefhud = true, gtasync = true,
@@ -1849,6 +1849,11 @@ function HH.checkUpdates(manual, quiet)
             U.available = true
             U.status = 'Доступна версия ' .. tostring(data.info.version)
             HH.toast('Доступно обновление', 'Новая версия: v' .. tostring(data.info.version) .. '. Откройте /' .. CMD .. ', раздел «О скрипте», чтобы обновиться.', 'info', 10)
+            -- дополнительно пишем в чат (при каждом входе на сервер, пока обновление не установлено)
+            local okSt, st = pcall(sampGetGamestate)
+            if okSt and st == 3 then
+                msg('Вышла новая версия v' .. tostring(data.info.version) .. '! Откройте /' .. CMD .. ', раздел «О скрипте», чтобы обновиться.')
+            end
         else
             U.available = false
             U.status = 'Установлена последняя версия'
@@ -2968,6 +2973,7 @@ local function fastMapUpdate()
 end
 
 local wplineHasWp = false
+local wplineLeft = false
 local wplineX, wplineY, wplineZ = 0.0, 0.0, 0.0
 local wplinePrevX, wplinePrevY = nil, nil
 
@@ -2990,11 +2996,13 @@ end
 local function wplineSetPoint(x, y, z)
     wplineX, wplineY, wplineZ = x, y, z
     wplineHasWp = true
+    wplineLeft = false
 end
 
 local function wplineTogglePoint()
     if wplineHasWp then
         wplineHasWp = false
+        wplineLeft = false
         msg('Метка трейсера убрана.')
     else
         local x, y, z = getCharCoordinates(PLAYER_PED)
@@ -3068,6 +3076,19 @@ local function wplineUpdate()
     local px, py, pz = getCharCoordinates(PLAYER_PED)
     wplineAutoRotate(px, py)
     if not wplineHasWp then return end
+
+    -- автоудаление метки, когда игрок дошёл до неё (после того как отошёл от неё хотя бы на 10 м)
+    do
+        local d2 = math.sqrt((px - wplineX) ^ 2 + (py - wplineY) ^ 2)
+        if d2 > 10.0 then
+            wplineLeft = true
+        elseif wplineLeft and d2 <= 0.5 and math.abs(pz - wplineZ) < 6.0 and ini.wpline.autoRemove then
+            wplineHasWp = false
+            wplineLeft = false
+            msg('Вы дошли до метки, метка трейсера убрана.')
+            return
+        end
+    end
 
     local interior = 0
     local okI, valueI = pcall(getInteriorFromChar, PLAYER_PED)
@@ -3880,6 +3901,8 @@ end
 -- при заходе на сервер время и погода приходят внутри пакета InitGame, подменяем их там
 function HH.onInitGame(playerId, hostName, settings, vehicleModels, unknown)
     HH.lockAt = 0
+    -- при каждом входе на сервер заново проверяем обновления и напоминаем о новой версии
+    HH.upd.checkAt = os.clock() + 10
     if not HH.lockActive() or type(settings) ~= 'table' then return end
     local changed = false
     if HH.lockHour and settings.worldTime ~= nil then settings.worldTime = HH.lockHour; changed = true end
@@ -5624,7 +5647,15 @@ function HH.rdHookAcef()
     local ok, acef = pcall(require, 'arizona-events')
     if ok and type(acef) == 'table' then
         HH.acef = acef
-        function acef.onArizonaDisplay(packet) return HH.safe(HH.rdDisplay, packet) end
+        function acef.onArizonaDisplay(packet)
+            local text = type(packet) == 'table' and packet.text
+            if type(text) == 'string' and not text:find('"playedHour"', 1, true)
+                and not (text:find('"minMoney"', 1, true) and text:find('"maxMoney"', 1, true)) then
+                HH.cefUiOpen = true
+                HH.cefUiAt = os.clock()
+            end
+            return HH.safe(HH.rdDisplay, packet)
+        end
     else
         print('[HirotoHelper] NewRestoreDialogs: библиотека arizona-events не найдена (виджет времени и лимиты обмена недоступны)')
     end
@@ -5665,6 +5696,7 @@ function HH.propertyInfo(title, text)
 end
 
 function HH.onDialogFeatures(id, style, title, b1, b2, text)
+    if HH.paraDialog(id, title, text) then return false end
     HH.propertyInfo(title, text)
     if HH.on('delfamcarname') and type(title) == 'string' and title:find(HH.s.famTitle, 1, true) then
         sampSendDialogResponse(id, 1, 0, '')
@@ -7886,39 +7918,65 @@ local function featureEnabled(id)
 end
 
 HH.HirotoParachuteBusy = false
+HH.paraWait = false
+HH.paraGot = false
+HH.paraDlgId = nil
 function HH.HirotoUseParachute()
     if HH.HirotoParachuteBusy or sampIsCursorActive() or sampIsChatInputActive()
         or sampIsDialogActive() or isPauseMenuActive() then return end
     HH.HirotoParachuteBusy = true
+    HH.paraWait = true
+    HH.paraGot = false
+    HH.paraDlgId = nil
     lua_thread.create(function()
         setVirtualKeyDown(0x32, true)
-        wait(80)
+        wait(120)
         setVirtualKeyDown(0x32, false)
+        -- меню транспорта перехватывается в HH.paraDialog и не показывается на экране
         local timer = 0
-        while not sampIsDialogActive() and timer < 1000 do
+        while not HH.paraGot and timer < 1500 do
             wait(10)
             timer = timer + 10
         end
-        if sampIsDialogActive() then
-            local caption = tostring(sampGetDialogCaption() or '')
-            local dialog = tostring(sampGetDialogText() or '')
-            if caption:find(u8:decode('Меню транспорта'), 1, true)
-                and dialog:find(u8:decode('Моментальное торможение с парашютом'), 1, true) then
-                sampSetCurrentDialogListItem(0)
-                setVirtualKeyDown(0x0D, true)
-                wait(20)
-                setVirtualKeyDown(0x0D, false)
-                wait(100)
-                if sampIsDialogActive() then
-                    setVirtualKeyDown(0x1B, true)
-                    wait(20)
-                    setVirtualKeyDown(0x1B, false)
+        if HH.paraGot then
+            -- ответ отправляем не внутри хука, а с задержкой, чтобы диалог успел полностью открыться
+            wait(200)
+            local id = HH.paraDlgId
+            HH.paraGot = false
+            if id then pcall(sampSendDialogResponse, id, 1, 0, '') end
+            -- ждём и добиваем: если диалог всё ещё висит или открылся повторно - закрываем
+            local t2 = 0
+            while t2 < 700 do
+                wait(50)
+                t2 = t2 + 50
+                if HH.paraGot then
+                    -- сервер показал меню ещё раз: только закрываем (кнопка 0), не переключая парашют повторно
+                    HH.paraGot = false
+                    wait(100)
+                    if HH.paraDlgId then pcall(sampSendDialogResponse, HH.paraDlgId, 0, 0, '') end
+                elseif sampIsDialogActive() then
+                    local okId, cur = pcall(sampGetCurrentDialogId)
+                    if not okId or cur == id then
+                        pcall(sampCloseCurrentDialogWithButton, 0)
+                    end
                 end
             end
         end
-        wait(50)
+        HH.paraWait = false
+        HH.paraGot = false
+        wait(300)
         HH.HirotoParachuteBusy = false
     end)
+end
+
+function HH.paraDialog(id, title, text)
+    if not HH.paraWait or type(text) ~= 'string' then return false end
+    if text:find(u8:decode('Моментальное торможение с парашютом'), 1, true) then
+        HH.paraDlgId = id
+        HH.paraGot = true
+        return true -- диалог скрываем, ответ отправит поток с задержкой
+    end
+    return false
 end
 
 local function featureHotkeyCallback(f)
@@ -8653,6 +8711,7 @@ function HH.newsEntries()
         list[1] = { version = tostring(info.version or VERSION), n = tonumber(info.version_n),
             date = '', changes = { info.changelog } }
     end
+    while #list > 3 do table.remove(list) end
     return list
 end
 
@@ -8681,7 +8740,7 @@ function HH.newsBody(iw)
     Dim('Последние изменения скрипта. Список приходит с сервера обновлений.', iw)
     imgui.Dummy(V2(1, D(6)))
 
-    local shown = HH.newsAll and #list or math.min(#list, 3)
+    local shown = #list
     for i = 1, shown do
         local e = list[i]
         local p = imgui.GetCursorScreenPos()
@@ -8725,11 +8784,6 @@ function HH.newsBody(iw)
         end
     end
 
-    if #list > 3 then
-        imgui.Dummy(V2(1, D(8)))
-        local label = HH.newsAll and 'Свернуть' or ('Показать ещё (' .. (#list - 3) .. ')')
-        if Button(label, iw, D(34), 'secondary', 'news_more') then HH.newsAll = not HH.newsAll end
-    end
 end
 
 -- ===== Проверка конфликтов с другими загруженными скриптами =====
@@ -8848,6 +8902,23 @@ local function tabAbout(w)
             .. 'экранные виджеты и тонкую настройку внешнего вида.', iw)
         Dim('Каждая функция включается отдельно, а многие можно повесить на клавишу или боковую кнопку мыши. '
             .. 'Интерфейс работает на mimgui и подстраивается под разрешение экрана.', iw)
+    end)
+
+    Card('ab_net', w, 0, function(iw)
+        pushFont(fonts.h); imgui.Text('Пользователи хелпера'); popFont(fonts.h)
+        imgui.Dummy(V2(1, D(4)))
+        local N = HH.net
+        HH.infoRow('Сейчас онлайн', N.ok and tostring(N.online) or '-', iw)
+        HH.infoRow('Всего пользователей', N.ok and tostring(N.total) or '-', iw)
+        HH.infoRow('Обновлено', N.last or '-', iw)
+        imgui.Dummy(V2(1, D(8)))
+        if Toggle('hhlabel', HH.labOn, 'Показывать алмаз над игроками, которые пользуются хелпером') then
+            ini.hhlabel.enabled = HH.labOn[0]; dirty = true
+        end
+        imgui.SameLine(0, D(10))
+        imgui.Text('Метка-алмаз над игроками с хелпером')
+        Gap(-D(2))
+        Dim('Алмаз видят все, у кого включена эта настройка, над всеми, кто пользуется хелпером, независимо от их настроек.', iw)
     end)
 
     Card('ab_feat', w, 0, function(iw)
@@ -9759,14 +9830,15 @@ HH.modals.wpline = { title = 'Трейсер до метки', draw = function()
     HH.sliderI('Толщина линий##wmw', w, 'markerWidth', 1, 6)
     HH.sliderF('Смещение от земли, м##wg', w, 'groundOffset', 0.0, 0.2)
     HH.colARGB('Цвет значка##wmc', w, 'markerColor')
-    HH.chk('Разворачивать к метке после телепорта', w, 'autoRotate')
+    HH.chk('Разворачивать к метке', w, 'autoRotate')
+    HH.chk('Удалять метку, когда дошёл до неё', w, 'autoRemove')
     HH.gap()
     if HH.btn('На мою позицию', 160, 'primary', 'wpme') then
         local x, y, z = getCharCoordinates(PLAYER_PED)
         wplineSetPoint(x, y, z)
     end
     imgui.SameLine(0, D(6))
-    if HH.btn('Убрать метку', 140, 'danger', 'wpoff') then wplineHasWp = false end
+    if HH.btn('Убрать метку', 140, 'danger', 'wpoff') then wplineHasWp = false; wplineLeft = false end
 end }
 
 HH.msRows = {
@@ -11121,6 +11193,309 @@ function sampev.onSendClientJoin(version, mod, nickname, response, authKey, clie
     HH.joinNick = nickname
 end
 
+-- ===== Счётчик пользователей и метка над головой =====
+-- Адрес вашей Realtime Database из консоли Firebase (Build -> Realtime Database), без / в конце.
+HH.FB_URL = 'https://hh-helper-bd59a-default-rtdb.europe-west1.firebasedatabase.app'
+-- Web API Key проекта (Project settings -> General). Он публичный, это нормально.
+HH.FB_KEY = 'AIzaSyAX1lf71idxbQpLt8wC7jeanEJ7fWpZU2A'
+HH.NET_F = {
+    auth = getWorkingDirectory() .. '\\config\\HirotoHelper_net_auth.json',
+    put = getWorkingDirectory() .. '\\config\\HirotoHelper_net_put.json',
+    usr = getWorkingDirectory() .. '\\config\\HirotoHelper_net_users.json',
+    all = getWorkingDirectory() .. '\\config\\HirotoHelper_net_all.json',
+}
+HH.net = { online = 0, total = 0, users = {}, ok = false, last = nil, phase = nil, t0 = 0, pollAt = 0,
+    fails = 0, nextAt = os.clock() + 10, allDone = false }
+HH.lab = { list = {}, at = 0 }
+ini.hhlabel = ini.hhlabel or { enabled = false, maxDist = 60, yOffset = 0, showSelf = true, rt = '' }
+if type(ini.hhlabel.rt) ~= 'string' then ini.hhlabel.rt = '' end
+ini.hhlabel.maxDist = math.max(10, math.min(300, tonumber(ini.hhlabel.maxDist) or 60))
+ini.hhlabel.yOffset = math.max(-100, math.min(100, tonumber(ini.hhlabel.yOffset) or 0))
+HH.labOn = imgui.new.bool(ini.hhlabel.enabled == true)
+
+function HH.urlenc(str)
+    return (tostring(str):gsub('[^%w%-_%.~]', function(c) return string.format('%%%02X', c:byte()) end))
+end
+
+function HH.q(str)
+    return '"' .. (tostring(str):gsub('"', '\\"')) .. '"'
+end
+
+function HH.netCurl()
+    local path = (os.getenv('SystemRoot') or 'C:\\Windows') .. '\\System32\\curl.exe'
+    local f = io.open(path, 'rb')
+    if not f then return nil end
+    f:close()
+    return path
+end
+
+-- Запускает curl скрытно и не ждёт ответа (результат читается из файла), поэтому игра не подвисает.
+function HH.netRun(args)
+    local curl = HH.netCurl()
+    if not curl then return false end
+    local ffi = require('ffi')
+    pcall(ffi.cdef, 'unsigned int WinExec(const char* lpCmdLine, unsigned int uCmdShow);')
+    local line = HH.q(curl) .. ' -s -m 12 ' .. table.concat(args, ' ')
+    local ok, r = pcall(function() return ffi.C.WinExec(line, 0) end)
+    return ok and tonumber(r) ~= nil and tonumber(r) > 31
+end
+
+function HH.netParse(txt)
+    if not txt or txt == '' then return nil end
+    local tr = txt:match('^%s*(.-)%s*$')
+    if tr == 'null' then return {} end
+    local ok, data = pcall(decodeJson, tr)
+    if ok and type(data) == 'table' then return data end
+    return nil
+end
+
+function HH.netFail()
+    local N = HH.net
+    N.phase = nil
+    N.fails = N.fails + 1
+    N.nextAt = os.clock() + math.min(300, 30 * N.fails)
+end
+
+function HH.netErr(d)
+    local e = d.error
+    if type(e) == 'table' then e = e.message or e.status or 'error' end
+    return tostring(e)
+end
+
+-- Запись своего присутствия (только в свою ячейку users/<uid>)
+function HH.netStartPut()
+    local N = HH.net
+    local body = string.format('{"n":"%s","s":"%s","v":"%s","t":{".sv":"timestamp"}}', N.nick, N.srv, VERSION)
+    os.remove(HH.NET_F.put)
+    local t = os.clock()
+    N.phase, N.t0, N.pollAt = 'put', t, t + 0.5
+    local auth = '?auth=' .. HH.urlenc(N.token)
+    local ok = HH.netRun({ '-X', 'PUT', '-d', HH.q(body), '-o', HH.q(HH.NET_F.put), HH.q(HH.FB_URL .. '/users/' .. N.uid .. '.json' .. auth) })
+    if ok and not N.allDone then
+        N.allDone = HH.netRun({ '-X', 'PUT', '-d', 'true', '-o', 'NUL', HH.q(HH.FB_URL .. '/all/' .. N.uid .. '.json' .. auth) })
+    end
+    if not ok then HH.netFail() end
+end
+
+-- Анонимный вход Firebase: новый аккаунт или обновление токена по сохранённому refresh-токену
+function HH.netStartAuth()
+    local N = HH.net
+    os.remove(HH.NET_F.auth)
+    local t = os.clock()
+    N.phase, N.t0, N.pollAt = 'auth', t, t + 0.5
+    local rt = ini.hhlabel.rt
+    local ok
+    if type(rt) == 'string' and #rt > 10 then
+        N.usedRefresh = true
+        ok = HH.netRun({ '-X', 'POST', '-H', HH.q('Content-Type: application/x-www-form-urlencoded'),
+            '-d', HH.q('grant_type=refresh_token&refresh_token=' .. HH.urlenc(rt)),
+            '-o', HH.q(HH.NET_F.auth), HH.q('https://securetoken.googleapis.com/v1/token?key=' .. HH.urlenc(HH.FB_KEY)) })
+    else
+        N.usedRefresh = false
+        ok = HH.netRun({ '-X', 'POST', '-H', HH.q('Content-Type: application/json'),
+            '-d', HH.q('{"returnSecureToken":true}'),
+            '-o', HH.q(HH.NET_F.auth), HH.q('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=' .. HH.urlenc(HH.FB_KEY)) })
+    end
+    if not ok then HH.netFail() end
+end
+
+function HH.netTick()
+    local N = HH.net
+    local t = os.clock()
+    if N.phase then
+        if t - N.t0 > 25 then HH.netFail(); return end
+        if t < N.pollAt then return end
+        N.pollAt = t + 0.3
+        if N.phase == 'auth' then
+            local d = HH.netParse(readFile(HH.NET_F.auth))
+            if not d then return end
+            os.remove(HH.NET_F.auth)
+            local tok, uid, rt = d.idToken or d.id_token, d.localId or d.user_id, d.refreshToken or d.refresh_token
+            if tok and uid then
+                N.token, N.uid, N.tokenExp = tok, uid, os.clock() + 3000
+                if rt and rt ~= ini.hhlabel.rt then ini.hhlabel.rt = rt; dirty = true end
+                HH.netStartPut()
+            else
+                print('[HirotoHelper] счётчик: ошибка входа: ' .. HH.netErr(d) .. ' (проверьте API-ключ и включён ли анонимный вход)')
+                if N.usedRefresh then ini.hhlabel.rt = ''; dirty = true end
+                HH.netFail()
+            end
+        elseif N.phase == 'put' then
+            local d = HH.netParse(readFile(HH.NET_F.put))
+            if not d then return end
+            if d.error then
+                print('[HirotoHelper] счётчик: база ответила ошибкой: ' .. HH.netErr(d) .. ' (проверьте правила базы)')
+                if HH.netErr(d):lower():find('auth', 1, true) then N.token = nil end
+                HH.netFail()
+            elseif tonumber(d.t) then
+                local from = string.format('%.0f', tonumber(d.t) - 150000)
+                local tk = HH.urlenc(N.token)
+                os.remove(HH.NET_F.usr); os.remove(HH.NET_F.all)
+                local u = HH.FB_URL .. '/users.json?orderBy=%22t%22&startAt=' .. from .. '&limitToLast=300&auth=' .. tk
+                local a = HH.FB_URL .. '/all.json?shallow=true&auth=' .. tk
+                local ok1 = HH.netRun({ '-o', HH.q(HH.NET_F.usr), HH.q(u) })
+                local ok2 = HH.netRun({ '-o', HH.q(HH.NET_F.all), HH.q(a) })
+                if ok1 and ok2 then N.phase = 'get' else HH.netFail() end
+            end
+        elseif N.phase == 'get' then
+            local u = HH.netParse(readFile(HH.NET_F.usr))
+            local a = HH.netParse(readFile(HH.NET_F.all))
+            if u and a then
+                os.remove(HH.NET_F.put); os.remove(HH.NET_F.usr); os.remove(HH.NET_F.all)
+                if u.error or a.error then
+                    print('[HirotoHelper] счётчик: база ответила ошибкой: ' .. HH.netErr(u.error and u or a) .. ' (проверьте правила и индекс)')
+                    HH.netFail()
+                    return
+                end
+                local set, online, total = {}, 0, 0
+                for _, v in pairs(u) do
+                    if type(v) == 'table' and v.n then
+                        online = online + 1
+                        if v.s == N.srv then set[tostring(v.n):lower()] = true end
+                    end
+                end
+                for _ in pairs(a) do total = total + 1 end
+                set[N.nick:lower()] = true
+                N.users = set
+                N.online, N.total = math.max(online, 1), math.max(total, 1)
+                N.ok, N.fails, N.phase = true, 0, nil
+                N.last = os.date('%H:%M:%S')
+                N.nextAt = os.clock() + 60
+            end
+        end
+        return
+    end
+    if t < N.nextAt then return end
+    if HH.FB_URL:find('YOUR-PROJECT', 1, true) or HH.FB_KEY:find('YOUR_WEB_API_KEY', 1, true) then N.nextAt = t + 3600; return end
+    if not HH.netCurl() then
+        print('[HirotoHelper] счётчик: не найден curl.exe (нужна Windows 10 или новее)')
+        N.nextAt = t + 3600
+        return
+    end
+    if not sampIsLocalPlayerSpawned() then return end
+    local okId, id = sampGetPlayerIdByCharHandle(PLAYER_PED)
+    if not okId then return end
+    local nick = sampGetPlayerNickname(id)
+    if not nick or nick == '' then return end
+    local okA, ip, port = pcall(sampGetCurrentServerAddress)
+    N.nick, N.srv = nick, okA and (tostring(ip) .. ':' .. tostring(port)) or 'unknown'
+    if not N.token or t > (N.tokenExp or 0) then HH.netStartAuth() else HH.netStartPut() end
+end
+
+function HH.labActive()
+    if not HH.labOn[0] then return false end
+    if not HH.net.ok or next(HH.net.users) == nil then return false end
+    return not isPauseMenuActive()
+end
+
+function HH.labRefresh()
+    local list = {}
+    for _, ped in ipairs(getAllChars()) do
+        local ok, id = sampGetPlayerIdByCharHandle(ped)
+        if ok and ped ~= PLAYER_PED then -- на своём персонаже метку не показываем
+            local nick = sampGetPlayerNickname(id)
+            if nick and HH.net.users[nick:lower()] then list[#list + 1] = { ped = ped, id = id } end
+        end
+    end
+    HH.lab.list = list
+end
+
+function HH.labColor(c, a)
+    return imgui.ColorConvertFloat4ToU32(imgui.ImVec4(c[1], c[2], c[3], math.max(0, math.min(1, a))))
+end
+
+function HH.labDraw()
+    local t = os.clock()
+    if t - HH.lab.at > 0.5 then HH.lab.at = t; HH.labRefresh() end
+    local list = HH.lab.list
+    if #list == 0 then return end
+    local cfg = ini.hhlabel
+    local cx, cy, cz = getActiveCameraCoordinates()
+    local dl = imgui.GetBackgroundDrawList()
+    local C = HH.labColor
+    local function lerp3(c1, c2, f)
+        return { c1[1] + (c2[1] - c1[1]) * f, c1[2] + (c2[2] - c1[2]) * f, c1[3] + (c2[3] - c1[3]) * f }
+    end
+    local acc, acc2 = T.accent, T.accent2
+    local near = lerp3(acc, { 1, 1, 1 }, 0.45)
+    local mid = acc
+    local far = lerp3(acc2, { 0, 0, 0 }, 0.30)
+    local white = { 1, 1, 1 }
+
+    -- вершины алмаза (октаэдр): верх/низ на оси, 4 вершины по экватору вращаются вокруг вертикальной оси
+    local function buildFaces(ang)
+        local eq = {}
+        for i = 0, 3 do
+            local a0 = ang + i * (math.pi / 2)
+            eq[i + 1] = { x = math.cos(a0), z = math.sin(a0) }
+        end
+        local faces = {}
+        for i = 1, 4 do
+            local j = i % 4 + 1
+            faces[#faces + 1] = { vy = -1, v1 = eq[i], v2 = eq[j] }
+            faces[#faces + 1] = { vy = 1, v1 = eq[j], v2 = eq[i] }
+        end
+        for _, f in ipairs(faces) do
+            f.avgz = (f.v1.z + f.v2.z) / 3
+        end
+        table.sort(faces, function(p, q) return p.avgz < q.avgz end)
+        return faces
+    end
+
+    for _, e in ipairs(list) do
+        if doesCharExist(e.ped) then
+            local x, y, z = getCharCoordinates(e.ped)
+            local dist = getDistanceBetweenCoords3d(cx, cy, cz, x, y, z)
+            if dist <= cfg.maxDist then
+                local sx, sy = wplineWorldToScreen(x, y, z + 2.1) -- метка выше (было z + 1.2)
+                if sx then
+                    local a = math.max(0, math.min(1, (cfg.maxDist - dist) / (cfg.maxDist * 0.35)))
+                    local k = math.max(0.55, math.min(1.15, 1.15 - dist / cfg.maxDist * 0.55))
+                    local hw, hh = 15 * k, 25 * k
+                    local mx = sx
+                    local my = sy - cfg.yOffset + math.sin(t * 2.2 + e.id) * 2.5 - hh * 0.35
+                    -- свечение
+                    for g = 3, 1, -1 do
+                        dl:AddCircleFilled(V2(mx, my), hh * (0.5 + g * 0.22), C(mid, 0.06 * a), 24)
+                    end
+                    local ang = t * 1.1 + e.id * 1.7
+                    local faces = buildFaces(ang)
+                    local ol = C(white, 0.55 * a)
+                    for _, f in ipairs(faces) do
+                        local p1 = V2(mx + f.v1.x * hw, my)
+                        local p2 = V2(mx + f.v2.x * hw, my)
+                        local p0 = V2(mx, my + f.vy * hh) -- вершина: верхняя при vy=-1, нижняя при vy=1
+                        local bright = math.max(0, math.min(1, (f.avgz + 1) / 2))
+                        local col = bright > 0.5 and lerp3(mid, near, (bright - 0.5) * 2) or lerp3(far, mid, bright * 2)
+                        dl:AddTriangleFilled(p0, p1, p2, C(col, (0.75 + 0.2 * bright) * a))
+                        dl:AddTriangle(p0, p1, p2, ol, 1)
+                    end
+                    -- блик на ближайшей грани
+                    local bf = faces[#faces]
+                    local gx = mx + (bf.v1.x + bf.v2.x) * 0.5 * hw * 0.5
+                    local gy = my + bf.vy * hh * 0.45
+                    local gl = math.max(0, (bf.avgz + 1) / 2 - 0.3)
+                    if gl > 0.05 then
+                        local gr = (3 + 5 * gl) * k
+                        local gc = C(white, gl * a)
+                        dl:AddQuadFilled(V2(gx, gy - gr), V2(gx + gr * 0.25, gy), V2(gx, gy + gr), V2(gx - gr * 0.25, gy), gc)
+                        dl:AddQuadFilled(V2(gx - gr, gy), V2(gx, gy - gr * 0.25), V2(gx + gr, gy), V2(gx, gy + gr * 0.25), gc)
+                    end
+                end
+            end
+        end
+    end
+end
+
+imgui.OnFrame(
+    function() return HH.labActive() end,
+    function(self)
+        self.HideCursor = true
+        if not T.accent then return end
+        HH.safe(HH.labDraw)
+    end
+)
+
 function main()
     while not isSampAvailable() do wait(100) end
     sampRegisterChatCommand(CMD, function() setShow(not show) end)
@@ -11153,7 +11528,11 @@ function main()
         if fn then pcall(fn, true, false) end
     end
     addEventHandler('onWindowMessage', function(msgId, wparam, lparam)
-        if msgId == 0x100 and wparam == 0x1B then HH.safe(HH.rdEscKey) end
+        if msgId == 0x100 and wparam == 0x1B then HH.safe(HH.rdEscKey); HH.cefUiOpen = false end
+        if msgId == 0x100 and wparam == 0x71 and not HH.HirotoBindCapture and not sampIsChatInputActive()
+            and bit.band(bit.rshift(lparam, 30), 1) == 0 then
+            setShow(not show)
+        end
         local mouseCode
         if msgId == 0x20B or msgId == 0x20C then
             local button = bit.band(bit.rshift(wparam, 16), 0xFFFF)
@@ -11220,6 +11599,7 @@ function main()
         HH.safe(HH.dirtyTick)
         HH.safe(HH.confTick)
         HH.safe(HH.lockTick)
+        HH.safe(HH.netTick)
         HH.tickCaptcha()
         HH.HirotoPollMouseBindings()
         if HH.FPS.ok then pcall(HH.FPS.env.flushConfig, false) end
