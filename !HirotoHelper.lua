@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('1.0.14')
+script_version('1.0.15')
 
 require 'lib.moonloader'
 
@@ -11424,7 +11424,10 @@ end
 -- сразу после захода на сервер обновляем запись (чтобы метка не ждала до минуты и адрес сервера был верным)
 function HH.netKick()
     local N = HH.net
-    if not N.phase then N.nextAt = math.min(N.nextAt, os.clock() + 4) end
+    if N.phase then return end
+    -- правила базы разрешают обновлять запись не чаще раза в 20 с, поэтому не раньше чем через 25 с после прошлой
+    local at = math.max(os.clock() + 4, (N.putAt or -100) + 25)
+    if at < N.nextAt then N.nextAt = at end
 end
 
 -- Запись своего присутствия (только в свою ячейку users/<uid>)
@@ -11434,6 +11437,7 @@ function HH.netStartPut()
         .. ',"t":{".sv":"timestamp"}}'
     os.remove(HH.NET_F.put)
     local t = os.clock()
+    N.putAt = t
     N.phase, N.t0, N.pollAt = 'put', t, t + 0.5
     local auth = '?auth=' .. HH.urlenc(N.token)
     local ok = HH.netRun({ method = 'PUT', data = body, out = HH.NET_F.put,
@@ -11561,7 +11565,15 @@ function HH.netTick()
     local nick = sampGetPlayerNickname(id)
     if not nick or nick == '' then return end
     local okA, ip, port = pcall(sampGetCurrentServerAddress)
-    N.nick, N.srv = nick, okA and (tostring(ip) .. ':' .. tostring(port)) or 'unknown'
+    local srv = okA and (tostring(ip) .. ':' .. tostring(port)) or 'unknown'
+    -- правила базы принимают только ip:port (домен не пройдёт проверку) и ник из допустимых символов
+    if not srv:match('^%d+%.%d+%.%d+%.%d+:%d+$') then srv = 'unknown' end
+    if #nick < 3 or #nick > 24 or not nick:match('^[%w_%.=@%(%)%$%[%]]+$') then
+        N.err = 'ник не подходит под правила базы'
+        N.nextAt = t + 300
+        return
+    end
+    N.nick, N.srv = nick, srv
     if not N.token or t > (N.tokenExp or 0) then HH.netStartAuth() else HH.netStartPut() end
 end
 
