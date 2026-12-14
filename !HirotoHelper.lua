@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('1.0.15')
+script_version('1.0.16')
 
 require 'lib.moonloader'
 
@@ -1530,7 +1530,7 @@ do
     local sw, sh = getScreenResolution()
     HH.sect('captcha', { randomDelay = false, purchaseText = '', purchaseDelay = 0, centerX = 240, centerY = 125,
         record = 0, vcode = 0, ncode = 0, zero = false, zeroChance = 0.8,
-        timerChat = true, timerScreen = false, jtErrors = true, buyColor = 1941201407 })
+        timerChat = true, timerScreen = false, showBar = true, jtErrors = true, buyColor = 1941201407 })
     HH.clamp(ini.captcha, 'purchaseDelay', 0, 5000)
     HH.clamp(ini.captcha, 'zeroChance', 0.1, 1.0)
 
@@ -3959,7 +3959,6 @@ function HH.cleanup()
 end
 
 HH.rd  = { init = false, started = false, t0 = 0, escAt = 0, dllAt = 0 }
-HH.fam = { inCar = nil, last = -100 }
 HH.ms  = { cash = 0, known = false, injected = false, injecting = false, syncAt = 0 }
 HH.msJs = {}
 HH.MS_GTA_MONEY, HH.MS_INT32_MAX = 0xB7CE50, 2147483647
@@ -5482,30 +5481,6 @@ function HH.tickMoney()
     if now - ms.syncAt >= 1 then ms.syncAt = now; HH.msSyncGta() end
 end
 
-function HH.pressKey(vk)
-    setVirtualKeyDown(vk, true)
-    wait(40)
-    setVirtualKeyDown(vk, false)
-end
-
-function HH.famEnter()
-    local now = os.clock()
-    if now - HH.fam.last <= 3 then return end
-    HH.fam.last = now
-    lua_thread.create(function()
-        wait(100)
-        HH.pressKey(0x0D)
-        wait(50)
-        HH.pressKey(0x0D)
-    end)
-end
-
-function HH.tickFamCar()
-    local inCar = isCharInAnyCar(PLAYER_PED)
-    if HH.fam.inCar ~= nil and inCar and not HH.fam.inCar then HH.famEnter() end
-    HH.fam.inCar = inCar
-end
-
 HH.rdEscJs = [==[
 try {
   if (window && window.cef && typeof window.cef.HandleGameMenu === 'function') {
@@ -6739,9 +6714,8 @@ registerFeature { id = 'sampcursorpatch', group = 'Скрипты', name = 'Samp
         HH.toast('Samp-Cursor-Patch', 'Плагин уже загружен в игру. Полностью он отключится после перезапуска игры.', 'info')
     end }
 registerFeature { id = 'delfamcarname', group = 'Скрипты', name = 'DelFamCarName',
-    desc = 'Сам закрывает окно «Аренда семейного авто» и нажимает Enter при посадке в транспорт.',
-    update = function() HH.tickFamCar() end,
-    onDisable = function() HH.fam.inCar = nil end }
+    desc = 'Сам закрывает окно «Аренда семейного авто».',
+    update = function() end }
 registerFeature { id = 'newmoneyseparator', group = 'Скрипты', name = 'NewMoneySeparator',
     desc = 'Разделяет суммы денег точками в чате, диалогах, текстдравах и CEF-интерфейсе. Символы и модули - в настройках.',
     update = function() HH.tickMoney() end,
@@ -8930,7 +8904,7 @@ local function tabAbout(w)
         imgui.Dummy(V2(1, D(4)))
         local N = HH.net
         HH.infoRow('Сейчас онлайн', N.ok and tostring(N.online) or '-', iw)
-        HH.infoRow('Всего пользователей', N.ok and tostring(N.total) or '-', iw)
+        HH.infoRow('За последние 24 часа', N.ok and tostring(N.total) or '-', iw)
         HH.infoRow('Обновлено', N.last or '-', iw)
         HH.infoRow('Хелпер-игроков рядом', tostring(#HH.lab.list), iw)
         if N.err and N.err ~= '' then HH.infoRow('Ошибка', N.err, iw) end
@@ -9522,6 +9496,7 @@ HH.modals.captrain = { title = 'Тренировка капчи', draw = functio
     end
     HH.chk('Результат в чат', ini.captcha, 'timerChat')
     HH.chk('Результат на экран', ini.captcha, 'timerScreen')
+    HH.chk('Показывать инфо-бар', ini.captcha, 'showBar')
     HH.gap(); HH.stats()
 end }
 
@@ -10159,12 +10134,12 @@ function HH.drawCapBar()
 end
 
 imgui.OnFrame(
-    function() return featureEnabled('captrain') or HH.ib > 0 end,
+    function() return (featureEnabled('captrain') and ini.captcha.showBar) or HH.ib > 0 end,
     function(self)
         self.HideCursor = true
         if not T.bg or not fonts.body then return end
         local dt = math.min(imgui.GetIO().DeltaTime, 0.1)
-        local on = featureEnabled('captrain')
+        local on = featureEnabled('captrain') and ini.captcha.showBar
 
         local spd = (HH.animOn() and 1 or 100) * ini.main.speed
         HH.ib = clamp(HH.ib + (on and 1 or -1) * dt * 2.2 * spd, 0, 1)
@@ -11236,6 +11211,8 @@ function HH.initNetFiles()
         put = dir .. 'HirotoHelper_net_put.json',
         usr = dir .. 'HirotoHelper_net_users.json',
         all = dir .. 'HirotoHelper_net_all.json',
+        old = dir .. 'HirotoHelper_net_old.json',
+        del = dir .. 'HirotoHelper_net_del.json',
         rt = dir .. 'HirotoHelper_net_rt.dat',
         cfg = dir .. 'HirotoHelper_net_c', -- + номер + .cfg (временные конфиги curl, живут секунды)
     }
@@ -11437,6 +11414,7 @@ function HH.netStartPut()
         .. ',"t":{".sv":"timestamp"}}'
     os.remove(HH.NET_F.put)
     local t = os.clock()
+    if N.putAt and t - N.putAt > 3600 then N.allDone = false end
     N.putAt = t
     N.phase, N.t0, N.pollAt = 'put', t, t + 0.5
     local auth = '?auth=' .. HH.urlenc(N.token)
@@ -11471,12 +11449,64 @@ function HH.netStartAuth()
     if not ok then HH.netFail() end
 end
 
+-- Очистка базы: записи тех, кто не был в игре больше суток, удаляются из users и all.
+-- Удалять чужие просроченные записи должны разрешать правила Firebase Realtime Database.
+HH.NET_TTL_MS = 86400000
+HH.purge = { phase = nil, t0 = 0, pollAt = 0, nextAt = 0, before = 0 }
+
+function HH.purgeStart(srvNow)
+    local N, C = HH.net, HH.purge
+    local t = os.clock()
+    if C.phase or t < C.nextAt then return end
+    C.nextAt = t + 600
+    C.before = srvNow - HH.NET_TTL_MS - 60000 -- минута запаса
+    os.remove(HH.NET_F.old)
+    local url = HH.FB_URL .. '/users.json?orderBy=%22t%22&startAt=0&endAt=' .. string.format('%.0f', C.before)
+        .. '&limitToLast=50&auth=' .. HH.urlenc(N.token)
+    if HH.netRun({ out = HH.NET_F.old, url = url }) then C.phase, C.t0, C.pollAt = 'find', t, t + 0.5 end
+end
+
+function HH.purgeTick()
+    local N, C = HH.net, HH.purge
+    local t = os.clock()
+    if not C.phase then return end
+    if t - C.t0 > 25 then C.phase = nil; return end
+    if t < C.pollAt then return end
+    C.pollAt = t + 0.3
+    local file = C.phase == 'find' and HH.NET_F.old or HH.NET_F.del
+    local d = HH.netParse(readFile(file))
+    if not d then return end
+    os.remove(file)
+    local phase = C.phase
+    C.phase = nil
+    if d.error then
+        C.nextAt = t + 3600
+        print('[HirotoHelper] счётчик: очистка старых записей отклонена: ' .. HH.netErr(d) .. ' (проверьте правила базы)')
+        return
+    end
+    if phase ~= 'find' or not N.token then return end
+    local L = {}
+    for uid, v in pairs(d) do
+        local seen = type(v) == 'table' and tonumber(v.t)
+        if seen and seen < C.before and uid ~= N.uid and uid:match('^[%w_%-]+$') then
+            L[#L + 1] = '"users/' .. uid .. '":null,"all/' .. uid .. '":null'
+        end
+    end
+    if #L == 0 then return end
+    os.remove(HH.NET_F.del)
+    if HH.netRun({ method = 'PATCH', data = '{' .. table.concat(L, ',') .. '}', out = HH.NET_F.del,
+        url = HH.FB_URL .. '/.json?auth=' .. HH.urlenc(N.token) }) then
+        C.phase, C.t0, C.pollAt = 'del', t, t + 0.5
+    end
+end
+
 -- Окно «онлайн»: запись считается живой 5 минут (раньше 2,5 мин при записи раз в минуту — любой сбой сети убирал метку)
 HH.NET_WINDOW_MS = 300000
 
 function HH.netTick()
     local N = HH.net
     local t = os.clock()
+    HH.purgeTick()
     if N.phase then
         if t - N.t0 > 25 then HH.netFail(N.phase == 'get'); return end
         if t < N.pollAt then return end
@@ -11511,6 +11541,7 @@ function HH.netTick()
                 HH.netFail()
             elseif tonumber(d.t) then
                 HH.netCfgClean()
+                N.srvNow = tonumber(d.t)
                 local from = string.format('%.0f', tonumber(d.t) - HH.NET_WINDOW_MS)
                 local tk = HH.urlenc(N.token)
                 os.remove(HH.NET_F.usr); os.remove(HH.NET_F.all)
@@ -11536,8 +11567,9 @@ function HH.netTick()
                 local set, online, total = {}, 0, 0
                 for _, v in pairs(u) do
                     if type(v) == 'table' and v.n then
-                        online = online + 1
-                        set[tostring(v.n):lower()] = true
+                        -- один ник может лежать под двумя uid: в онлайне считаем один раз
+                        local key = tostring(v.n):lower()
+                        if not set[key] then online = online + 1; set[key] = true end
                     end
                 end
                 for _ in pairs(a) do total = total + 1 end
@@ -11548,6 +11580,7 @@ function HH.netTick()
                 N.last = os.date('%H:%M:%S')
                 N.nextAt = os.clock() + 60
                 HH.netCfgClean()
+                HH.purgeStart(N.srvNow) -- после netCfgClean, чтобы не удалить конфиг этого запроса
             end
         end
         return
@@ -11571,6 +11604,11 @@ function HH.netTick()
     if #nick < 3 or #nick > 24 or not nick:match('^[%w_%.=@%(%)%$%[%]]+$') then
         N.err = 'ник не подходит под правила базы'
         N.nextAt = t + 300
+        return
+    end
+    -- ник из одних цифр - это не игровой ник: в базу не пишем, перепроверяем позже
+    if nick:match('^%d+$') then
+        N.nextAt = t + 15
         return
     end
     N.nick, N.srv = nick, srv
