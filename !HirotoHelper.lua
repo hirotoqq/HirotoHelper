@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('1.0.16')
+script_version('1.0.17')
 
 require 'lib.moonloader'
 
@@ -1550,12 +1550,20 @@ do
         color = 0xFFFFFF, ms = false })
     HH.clamp(ini.ctime, 'size', 1, 80)
 
-    HH.sect('vehiclehp', { hp = true, speed = true, lock = true, color = 0xAAAAAA })
+    HH.sect('vehiclehp', { hp = true, speed = true, lock = true, color = 0xAAAAAA,
+        font = 'Arial', size = 10, style = 5 })
+    HH.clamp(ini.vehiclehp, 'size', 6, 40)
+    -- раньше шрифт был зашит как 'Segoe Fluent Icons' (иконочный, на Windows 10 его нет)
+    if ini.vehiclehp.font == '' or ini.vehiclehp.font == 'Segoe Fluent Icons' then ini.vehiclehp.font = 'Arial' end
 
     HH.sect('cmds', { stime = 'stime', sweather = 'sweather', lock = false, hour = 12, weather = 1, lockH = -1, lockW = -1 })
     HH.sect('limit', { first = 30, second = 0 })
     HH.sect('fogdist', { active = false })
-    HH.sect('wpline', { markerSegments = 24, autoRotate = true, autoRemove = true, showDistance = true })
+    HH.sect('wpline', { markerSegments = 24, autoRotate = true, autoRemove = true, showDistance = true,
+        lineOn = true, lineShadow = true, lineWidth = 2, lineColor = 0xFFFFFFFF, lineFromH = 0.0, lineToH = 0.0 })
+    HH.clamp(ini.wpline, 'lineFromH', 0, 2)
+    HH.clamp(ini.wpline, 'lineToH', 0, 3)
+    HH.clamp(ini.wpline, 'lineWidth', 1, 6)
     HH.sect('fastmap', { hold = true })
     HH.msDef = {
         chat = true, dialogs = true, textdraws = true, texts3d = true, cefhud = true, gtasync = true,
@@ -2771,6 +2779,7 @@ function HH.HirotoWriteBase64File(path, encoded, expectedSize, expectedSum)
     if #chunk > 0 then f:write(table.concat(chunk)) end
     f:close()
     if HH.HirotoEmbeddedFileSize(tmp) ~= expectedSize then os.remove(tmp); return false end
+    if expectedSum and HH.HirotoFileChecksum(tmp) ~= expectedSum then os.remove(tmp); return false end
     os.remove(path)
     if not os.rename(tmp, path) then os.remove(tmp); return false end
     return true
@@ -2955,7 +2964,13 @@ local function fastMapRender()
             renderDrawBox(x - 5, y - 5, 10, 10, 0xCCFF4444)
         end
     end
-    local found, wx, wy = fastMapMarker(true)
+    -- гоночный чекпоинт читается из памяти раз в 0.5 с, а не 96 чтений каждый кадр
+    local nowM = os.clock()
+    if not fastMap.mkAt or nowM - fastMap.mkAt > 0.5 then
+        fastMap.mkAt = nowM
+        fastMap.mkFound, fastMap.mkX, fastMap.mkY = fastMapMarker(true)
+    end
+    local found, wx, wy = fastMap.mkFound, fastMap.mkX, fastMap.mkY
     if found then
         local x, y = fastMapCoord(wx, wy)
         renderDrawBox(x - 1, y - 1, 12, 12, 0xFF000000)
@@ -2964,8 +2979,7 @@ local function fastMapRender()
 end
 
 local function fastMapUpdate()
-    local f
-    for _, item in ipairs(HH.features) do if item.id == 'fastmap' then f = item break end end
+    local f = HH.featById.fastmap
     if not (f and f.enabled[0]) then fastMap.render = false; return end
     if HH.mapEdit then
 
@@ -3089,6 +3103,41 @@ local function wplineDrawMarker(x, y, z)
     end
 end
 
+HH.wpMeters = u8:decode('м') -- перекодируется один раз, а не каждый кадр
+
+-- Отрезок в мире -> линия на экране. Часть за камерой обрезается по ближней плоскости,
+-- иначе проекция точки за спиной даёт «перевёрнутые» координаты и линия улетает через весь экран.
+function HH.wpDrawLine(x0, y0, z0, x1, y1, z1)
+    local cx, cy, cz = getActiveCameraCoordinates()
+    local lx, ly, lz = getActiveCameraPointAt()
+    local fx, fy, fz = lx - cx, ly - cy, lz - cz
+    local fl = math.sqrt(fx * fx + fy * fy + fz * fz)
+    if fl < 1e-6 then return end
+    fx, fy, fz = fx / fl, fy / fl, fz / fl
+    local d0 = (x0 - cx) * fx + (y0 - cy) * fy + (z0 - cz) * fz
+    local d1 = (x1 - cx) * fx + (y1 - cy) * fy + (z1 - cz) * fz
+    local NEAR = 0.5
+    if d0 < NEAR and d1 < NEAR then return end
+    if d0 < NEAR then
+        local t = (NEAR - d0) / (d1 - d0)
+        x0, y0, z0 = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, z0 + (z1 - z0) * t
+    elseif d1 < NEAR then
+        local t = (NEAR - d1) / (d0 - d1)
+        x1, y1, z1 = x1 + (x0 - x1) * t, y1 + (y0 - y1) * t, z1 + (z0 - z1) * t
+    end
+    local ax, ay = wplineWorldToScreen(x0, y0, z0)
+    local bx, by = wplineWorldToScreen(x1, y1, z1)
+    if not (ax and ay and bx and by) then return end
+    local cfg = ini.wpline
+    local w = cfg.lineWidth
+    local col = cfg.lineColor
+    if cfg.lineShadow then
+        local alpha = math.floor((math.floor(col / 16777216) % 256) * 0.45)
+        renderDrawLine(ax, ay + 1, bx, by + 1, w + 2, alpha * 16777216)
+    end
+    renderDrawLine(ax, ay, bx, by, w, col)
+end
+
 local function wplineUpdate()
     local px, py, pz = getCharCoordinates(PLAYER_PED)
     wplineAutoRotate(px, py)
@@ -3120,6 +3169,14 @@ local function wplineUpdate()
     local dx, dy, dz = tx - px, ty - py, tz - pz
     local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
     if distance > cfg.hideDistance then return end
+
+    -- линия от игрока до метки; рисуется, даже если сама метка за спиной.
+    -- lineFromH - высота начала над ногами персонажа, lineToH - высота конца над значком (в метрах)
+    if cfg.lineOn then
+        local feet = pz - (isCharInAnyCar(PLAYER_PED) and 0.5 or 0.95)
+        HH.wpDrawLine(px, py, feet + cfg.groundOffset + cfg.lineFromH, tx, ty, tz + cfg.lineToH)
+    end
+
     if not wplineInFront(tx, ty, tz) then return end
 
     local sx, sy = wplineWorldToScreen(tx, ty, tz)
@@ -3131,7 +3188,7 @@ local function wplineUpdate()
 
     local font = cfg.showDistance and HH.getFont('wpdist', 'Arial', 14, 13)
     if font then
-        local text = string.format('%.0f ', distance) .. u8:decode('м')
+        local text = string.format('%.0f ', distance) .. HH.wpMeters
         local okL, len = pcall(renderGetFontDrawTextLength, font, text)
         local okH, hgt = pcall(renderGetFontDrawHeight, font)
         len = okL and len or 0
@@ -3190,23 +3247,19 @@ function HH.rlower(s)
     end))
 end
 
+-- поиск функции по id через таблицу HH.featById (раньше - перебор всего списка на каждый вызов)
 function HH.on(id)
-    for _, f in ipairs(HH.features) do
-        if f.id == id then return f.enabled[0] == true end
-    end
-    return false
+    local f = HH.featById[id]
+    return f ~= nil and f.enabled[0] == true
 end
 
 function HH.featSet(id, value)
-    for _, f in ipairs(HH.features) do
-        if f.id == id then
-            f.enabled[0] = value
-            ini.features[id] = value
-            dirty = true
-            if not value and f.onDisable then pcall(f.onDisable) end
-            return
-        end
-    end
+    local f = HH.featById[id]
+    if not f then return end
+    f.enabled[0] = value
+    ini.features[id] = value
+    dirty = true
+    if not value and f.onDisable then pcall(f.onDisable) end
 end
 
 function HH.featChanged(f)
@@ -3246,13 +3299,13 @@ function HH.timeText(withMs)
 end
 
 function HH.getFont(slot, name, size, style)
-    size = math.max(1, tonumber(size) or 12)
-    local sig = tostring(name) .. '|' .. size .. '|' .. tostring(style)
+    -- вызывается каждый кадр: сравниваем поля напрямую, без склейки строки-подписи
     local e = HH.fonts[slot]
-    if e and e.sig == sig then return e.f end
+    if e and e.name == name and e.rsize == size and e.style == style then return e.f end
+    local sz = math.max(1, tonumber(size) or 12)
     if e and e.f then pcall(renderReleaseFont, e.f) end
-    local ok, f = pcall(renderCreateFont, tostring(name), size, tonumber(style) or 0)
-    HH.fonts[slot] = { sig = sig, f = ok and f or nil }
+    local ok, f = pcall(renderCreateFont, tostring(name), sz, tonumber(style) or 0)
+    HH.fonts[slot] = { name = name, rsize = size, style = style, f = ok and f or nil }
     return ok and f or nil
 end
 
@@ -3340,7 +3393,8 @@ function HH.capChat(dt, input, ok, was)
     local c = ini.captcha
     local clean = tostring(input):gsub('[^%w]', '?')
     local extra = (ok == false and was) and ('. Было: ' .. was) or ''
-    if not (c.timerChat or not c.timerScreen) then
+    -- время в чат пишем только если включён вывод в чат (раньше писало и при обоих выключенных)
+    if not c.timerChat then
         if extra ~= '' then msg('Неверный код' .. extra, HH.capCol(false)) end
         return
     end
@@ -3569,8 +3623,13 @@ function HH.pcAdd(color, text)
     local p = ini.pluschat
     local ok = p.showAll
     if not ok then
+        -- список слов разбирается один раз и пересобирается только когда его изменили в настройках
+        if HH.pcWordsSrc ~= p.words then
+            HH.pcWordsSrc, HH.pcWords = p.words, {}
+            for w in HH.rlower(p.words):gmatch('[^|]+') do HH.pcWords[#HH.pcWords + 1] = w end
+        end
         local lt = HH.rlower(text)
-        for w in HH.rlower(p.words):gmatch('[^|]+') do
+        for _, w in ipairs(HH.pcWords) do
             if lt:find(w, 1, true) then ok = true; break end
         end
     end
@@ -3624,16 +3683,61 @@ function HH.tickVehicleHP()
     local x, y, z = getCarCoordinates(car)
     local sx, sy = convert3DCoordsToScreen(x, y, z + 0.6)
     if not (sx and sy) then return end
-    local font = HH.getFont('vhp', 'Segoe Fluent Icons', 10, 5)
+    local font = HH.getFont('vhp', v.font, v.size, v.style)
     if not font then return end
-    sy = sy + 20
+    local okH, lh = pcall(renderGetFontDrawHeight, font)
+    lh = (okH and tonumber(lh) or v.size + 2) + 1
+    sy = sy + v.size * 2
     local function line(text)
         renderFontDrawText(font, text, sx, sy, 0xFF000000 + v.color)
-        sy = sy + 12
+        sy = sy + lh
     end
     if v.hp then line(string.format('%.0f', getCarHealth(car))) end
     if v.speed then line(string.format('%.0f', getCarSpeed(car) * 3.6)) end
     if v.lock then line(getCarDoorLockStatus(car) ~= 0 and 'LOCK' or 'OPEN') end
+end
+
+-- Список шрифтов, установленных в Windows (имена семейств, как их понимает renderCreateFont).
+-- Берётся через GDI EnumFontFamiliesExA один раз и кэшируется; кнопка «Обновить» сбрасывает кэш.
+pcall(HH.ffi.cdef, [[
+typedef struct {
+    long lfHeight, lfWidth, lfEscapement, lfOrientation, lfWeight;
+    uint8_t lfItalic, lfUnderline, lfStrikeOut, lfCharSet, lfOutPrecision, lfClipPrecision, lfQuality, lfPitchAndFamily;
+    char lfFaceName[32];
+} HH_LOGFONTA;
+typedef int (__stdcall *HH_FONTENUMPROC)(const HH_LOGFONTA*, const void*, uint32_t, intptr_t);
+int __stdcall EnumFontFamiliesExA(void* hdc, HH_LOGFONTA* lf, HH_FONTENUMPROC proc, intptr_t lParam, uint32_t flags);
+void* __stdcall GetDC(void* hwnd);
+int __stdcall ReleaseDC(void* hwnd, void* hdc);
+]])
+
+function HH.sysFonts(refresh)
+    if HH.fontCache and not refresh then return HH.fontCache end
+    local ffi, names, seen = HH.ffi, {}, {}
+    local ok = pcall(function()
+        local gdi, usr = ffi.load('gdi32'), ffi.load('user32')
+        local dc = usr.GetDC(nil)
+        if dc == nil then return end
+        local lf = ffi.new('HH_LOGFONTA')
+        lf.lfCharSet = 1 -- DEFAULT_CHARSET: все семейства
+        local cb = ffi.cast('HH_FONTENUMPROC', function(plf)
+            local name = ffi.string(plf.lfFaceName)
+            if name ~= '' and name:sub(1, 1) ~= '@' and not seen[name] then
+                seen[name] = true
+                names[#names + 1] = name
+            end
+            return 1
+        end)
+        pcall(gdi.EnumFontFamiliesExA, dc, lf, cb, 0, 0)
+        cb:free()
+        usr.ReleaseDC(nil, dc)
+    end)
+    if not ok or #names == 0 then
+        names = { 'Arial', 'Calibri', 'Consolas', 'Courier New', 'Segoe UI', 'Tahoma', 'Times New Roman', 'Verdana' }
+    end
+    table.sort(names, function(a, b) return HH.rlower(a) < HH.rlower(b) end)
+    HH.fontCache = names
+    return names
 end
 
 -- подмена пакета сервера (94 - время, 152 - погода), чтобы клиент применил значение
@@ -4003,6 +4107,8 @@ end
 
 function HH.msConvert(text, sep, prefix)
     if type(text) ~= 'string' or text == '' then return text end
+    -- быстрый выход: в 99% строк денежных тегов нет, тогда 7 gsub не нужны
+    if not (text:find(':K', 1, true) or text:find(':M:', 1, true)) then return text end
     sep, prefix = sep or '.', tostring(prefix or '')
     text = text:gsub(':M:%s*(%d+)%s*:KK:%s*(%d+)%s*:K:%s*([%d%.]+)',
         function(m, kk, k) return HH.msBuild(m, kk, k, sep, prefix) end)
@@ -4033,8 +4139,12 @@ end
 function HH.msSep(name) return HH.msDecSep(ini.moneysep['sep_' .. name]) end
 function HH.msPfx(name) return HH.msDecSep(ini.moneysep['pfx_' .. name]) end
 
+HH.s.cashWord = HH.dec('Наличные')
+
 function HH.msExtractCash(text)
     if type(text) ~= 'string' or text == '' then return nil end
+    -- обе формы суммы начинаются со слова «Наличные»: без него разбирать нечего
+    if not text:find(HH.s.cashWord, 1, true) then return nil end
     local L = HH.s.cashLabel
     local m, kk, k = text:match(L .. ':M:%s*(%d+)%s*:KK:%s*(%d+)%s*:K:%s*([%d%.]+)')
     if m then return HH.msTotal(m, kk, k) end
@@ -4148,7 +4258,7 @@ function HH.msObjMat(id, data, full)
     if not HH.on('newmoneyseparator') or type(data) ~= 'table' or type(data.text) ~= 'string' or data.text == '' then return end
     HH.msUpdate(data.text)
     local sep, pfx = HH.msSep('object_material'), HH.msPfx('textdraws')
-    if full then
+    if full and data.text:find('\n', 1, true) then
         data.text = data.text:gsub('\nKK%s+(%d+)', function(kk) return '\n' .. HH.msBuild(nil, kk, nil, sep, pfx) end)
         data.text = data.text:gsub('\nM%s+(%d+)', function(m) return '\n' .. HH.msBuild(m, nil, nil, sep, pfx) end)
         data.text = data.text:gsub('\nK%s+([%d%.]+)', function(k) return '\n' .. HH.msBuild(nil, nil, k, sep, pfx) end)
@@ -4157,21 +4267,25 @@ function HH.msObjMat(id, data, full)
     return { id, data }
 end
 
-function HH.evalcefRpc(js)
-    if type(js) ~= 'string' or js == '' then return false end
+-- Единая отправка JS в CEF Arizona: эмуляция входящего ПАКЕТА 220 (подтип 17 = выполнить код).
+-- Раньше здесь была эмуляция RPC 220, а в NewRestoreDialogs - пакета 220; теперь везде одна функция.
+function HH.evalcef(js)
+    if type(js) ~= 'string' or js == '' or #js > 65535 then return false end
     local bs = raknetNewBitStream()
-    raknetBitStreamWriteInt8(bs, 17)
-    raknetBitStreamWriteInt32(bs, 0)
-    raknetBitStreamWriteInt16(bs, #js)
-    raknetBitStreamWriteInt8(bs, 0)
-    raknetBitStreamWriteString(bs, js)
-    raknetEmulRpcReceiveBitStream(220, bs)
+    local ok = pcall(function()
+        raknetBitStreamWriteInt8(bs, 17)
+        raknetBitStreamWriteInt32(bs, 0)
+        raknetBitStreamWriteInt16(bs, #js)
+        raknetBitStreamWriteInt8(bs, 0)
+        raknetBitStreamWriteString(bs, js)
+        raknetEmulPacketReceiveBitStream(220, bs)
+    end)
     raknetDeleteBitStream(bs)
-    return true
+    return ok
 end
 
 function HH.msEval(js)
-    return (pcall(HH.evalcefRpc, js))
+    return HH.evalcef(js)
 end
 
 HH.msJs.trade = function()
@@ -5092,6 +5206,8 @@ HH.msJs.global = function()
 
     function isClientIconSpan(el) {
         if (!el || el.nodeType !== 1 || el.tagName !== 'SPAN') return false;
+        // сначала дешёвая проверка текста, getComputedStyle - только для настоящих иконок денег
+        if (!getIconMultiplier(el.textContent)) return false;
         const ff = String((el.style && el.style.fontFamily) || window.getComputedStyle(el).fontFamily || '').toLowerCase();
         return ff.indexOf('client-icons') !== -1;
     }
@@ -5207,21 +5323,36 @@ HH.msJs.global = function()
             processTextNode(node);
         }
 
-        const all = root.querySelectorAll('*');
-        processIconMoneyGroup(root);
-        for (let i = 0; i < all.length; i++) {
-            processIconMoneyGroup(all[i]);
+        // группы «иконка + число» ищем только у родителей span-иконок, а не у каждого элемента дерева
+        const parents = new Set();
+        if (root.tagName === 'SPAN' && getIconMultiplier(root.textContent) && root.parentElement) {
+            parents.add(root.parentElement);
         }
+        const spans = root.getElementsByTagName('span');
+        for (let i = 0; i < spans.length; i++) {
+            const sp = spans[i];
+            if (sp.parentElement && getIconMultiplier(sp.textContent)) parents.add(sp.parentElement);
+        }
+        parents.forEach(processIconMoneyGroup);
     }
 
+    // изменения копятся и обрабатываются пачкой не позже чем через 60 мс
+    // (раньше таймер сбрасывался на каждое изменение: часть изменений терялась,
+    // а при частых обновлениях интерфейса обработка не запускалась вовсе)
     let timeout = null;
+    let pending = [];
 
     const observer = new MutationObserver(function (mutations) {
-        if (timeout) clearTimeout(timeout);
+        for (let i = 0; i < mutations.length; i++) pending.push(mutations[i]);
+        if (timeout) return;
 
         timeout = setTimeout(function () {
-            for (let i = 0; i < mutations.length; i++) {
-                const m = mutations[i];
+            const list = pending;
+            pending = [];
+            timeout = null;
+            const parents = new Set();
+            for (let i = 0; i < list.length; i++) {
+                const m = list[i];
 
                 if (m.type === 'childList') {
                     for (let j = 0; j < m.addedNodes.length; j++) {
@@ -5231,11 +5362,10 @@ HH.msJs.global = function()
 
                 if (m.type === 'characterData' && m.target) {
                     processTextNode(m.target);
-                    if (m.target.parentElement) {
-                        processIconMoneyGroup(m.target.parentElement);
-                    }
+                    if (m.target.parentElement) parents.add(m.target.parentElement);
                 }
             }
+            parents.forEach(processIconMoneyGroup);
         }, 60);
     });
 
@@ -5251,11 +5381,12 @@ HH.msJs.global = function()
         scanRoot(document.body);
     }
 
+    // страховочный полный проход: теперь изменения не теряются, поэтому раз в 10 с, а не 2 с
     window.__structured_money_formatter_interval = setInterval(function () {
         if (!document.hidden && document.body) {
             scanRoot(document.body);
         }
-    }, 2000);
+    }, 10000);
 })();
 ]==]
 end
@@ -5441,8 +5572,10 @@ function HH.msInjectMulti()
         wait(5000)
         if sampGetGamestate() == 3 and HH.on('newmoneyseparator') then
             HH.safe(HH.msInjectAll, false)
-            for _ = 1, 8 do
-                wait(2500)
+            -- повторы на случай, если CEF ещё грузится: 4 раза с растущей паузой (покрывают те же ~25 с,
+            -- что и раньше 8 повторов по 2.5 с, но весь JS пересылается вдвое реже)
+            for _, pause in ipairs({ 2500, 5000, 7500, 10000 }) do
+                wait(pause)
                 if sampGetGamestate() ~= 3 or not HH.on('newmoneyseparator') then break end
                 HH.safe(HH.msInjectAll, true)
             end
@@ -5530,19 +5663,8 @@ try {
 } catch (e) {}
 ]==]
 
-function HH.evalcefPacket(code)
-    local bs = raknetNewBitStream()
-    raknetBitStreamWriteInt8(bs, 17)
-    raknetBitStreamWriteInt32(bs, 0)
-    raknetBitStreamWriteInt16(bs, #code)
-    raknetBitStreamWriteInt8(bs, 0)
-    raknetBitStreamWriteString(bs, code)
-    raknetEmulPacketReceiveBitStream(220, bs)
-    raknetDeleteBitStream(bs)
-end
-
-function HH.rdEscFix() pcall(HH.evalcefPacket, '(() => {' .. HH.rdEscJs .. '})()') end
-function HH.rdTabFix() pcall(HH.evalcefPacket, '(() => {' .. HH.rdTabJs .. '})()') end
+function HH.rdEscFix() HH.evalcef('(() => {' .. HH.rdEscJs .. '})()') end
+function HH.rdTabFix() HH.evalcef('(() => {' .. HH.rdTabJs .. '})()') end
 
 function HH.rdEscKey()
     if HH.rd.started and HH.on('newrestoredialogs') then HH.rdEscFix() end
@@ -5767,6 +5889,8 @@ end
 
 function HH.omConvert(text, colored)
     if type(text) ~= 'string' or text == '' then return text end
+    -- быстрый выход: нет ни тега :CASH, ни знака $
+    if not (text:find(':CASH', 1, true) or text:find('$', 1, true)) then return text end
     text = text:gsub(':CASHV:[ \t]*([%d%., ]+)', function(v) return HH.omMoney(v, colored) end)
     text = text:gsub(':CASH:[ \t]*([%d%., ]+)', function(v) return HH.omMoney(v, colored) end)
     text = text:gsub('(VC%$[%d,]+)' .. HH.s.omZa, '%1 ' .. HH.s.omZa)
@@ -5795,7 +5919,7 @@ function HH.om3d(id, color, position, distance, testLOS, attPlayer, attVeh, text
     return { id, color, position, distance, testLOS, attPlayer, attVeh, HH.omConvert(text, false) }
 end
 
-HH.HirotoEmbeddedQuickEnter = { size = 36352, data = [==[
+HH.HirotoEmbeddedQuickEnter = { size = 36352, sum = 2545964355, data = [==[
 TVqQAAMAAAAEAAAA//8AALgAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA6AAAAA4fug4AtAnNIbgB
 TM0hVGhpcyBwcm9ncmFtIGNhbm5vdCBiZSBydW4gaW4gRE9TIG1vZGUuDQ0KJAAAAAAAAAAwa1wsdAoyf3QKMn90CjJ/eVjTf2wK
 Mn95WO1/ewoyf3lY0n8RCjJ/qfX5f3cKMn90CjN/KQoyf8GU139xCjJ/wZTsf3UKMn9SaWNodAoyfwAAAAAAAAAAAAAAAAAAAAAA
@@ -6283,7 +6407,7 @@ AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==
 ]==] }
 
-HH.HirotoEmbeddedCursorPatch = { size = 22528, data = [==[
+HH.HirotoEmbeddedCursorPatch = { size = 22528, sum = 601580181, data = [==[
 TVqQAAMAAAAEAAAA//8AALgAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAA4fug4AtAnNIbgB
 TM0hVGhpcyBwcm9ncmFtIGNhbm5vdCBiZSBydW4gaW4gRE9TIG1vZGUuDQ0KJAAAAAAAAADdD4/imW7hsZlu4bGZbuGxkBZysZ1u
 4bHWEuCwm27hsdYS5LCWbuGx1hLlsJNu4bHWEuKwmG7hsX0e4LCcbuGxmW7gsd1u4bFYEuiwk27hsVgSHrGYbuGxWBLjsJhu4bFS
@@ -6601,8 +6725,12 @@ function HH.asiLoad(file, asset)
     local dir = getWorkingDirectory() .. '\\config'
     if not doesDirectoryExist(dir) then createDirectory(dir) end
     local path = dir .. '\\' .. file
-    if file == 'samp-cursor-patch.asi' then os.remove(path) end
-    if not HH.HirotoWriteBase64File(path, asset.data, asset.size) then return false end
+    -- файл на диске сверяется по размеру и контрольной сумме: битый или подменённый перезаписывается встроенным
+    if not HH.HirotoWriteBase64File(path, asset.data, asset.size, asset.sum) then return false end
+    -- повторная проверка прямо перед загрузкой в игру
+    if HH.HirotoEmbeddedFileSize(path) ~= asset.size or (asset.sum and HH.HirotoFileChecksum(path) ~= asset.sum) then
+        return false
+    end
     return k32.LoadLibraryA(path) ~= nil
 end
 
@@ -6621,6 +6749,7 @@ function HH.tickQuickEnter() HH.asiTick('QuickEnterByDarkP1xel', 'QuickEnterByDa
 function HH.tickCursorPatch() HH.asiTick('Samp-Cursor-Patch', 'samp-cursor-patch.asi', HH.HirotoEmbeddedCursorPatch) end
 
 HH.features = {}
+HH.featById = {}
 HH.HirotoBindCapture = nil
 HH.HirotoMouseButtons = {}
 local hotkeysInitialized = false
@@ -6630,6 +6759,7 @@ local function registerFeature(def)
     def.bind = def.bind == true
     def.ctx = def.ctx or HH.ctx[def.id]
     HH.features[#HH.features + 1] = def
+    HH.featById[def.id] = def
 end
 
 registerFeature { id = 'popcardoors', group = 'Основное', name = 'Спиливание дверей',
@@ -6643,7 +6773,7 @@ registerFeature { id = 'quickenter', group = 'Основное', name = 'QuickEn
         HH.toast('QuickEnterByDarkP1xel', 'Плагин уже загружен в игру. Полностью он отключится после перезапуска игры.', 'info')
     end }
 registerFeature { id = 'carejector', group = 'Основное', name = 'Авто-выкидывание из транспорта',
-    desc = 'Автоматически выкидывает игроков из транспорта.', update = function() end }
+    desc = 'Автоматически выкидывает игроков из транспорта.' }
 registerFeature { id = 'fastmap', group = 'Основное', name = 'Фаст-мап', bind = true,
     desc = 'Показывает карту по назначенной клавише или кнопке мыши (удержание или переключение). Настройки - в редакторе карты.',
     update = fastMapUpdate,
@@ -6652,23 +6782,23 @@ registerFeature { id = 'fastmap', group = 'Основное', name = 'Фаст-�
         if fastMap.dragging then fastMap.dragging = false; pcall(sampSetCursorMode, 0, false) end
     end }
 registerFeature { id = 'wpline', group = 'Основное', name = 'Трейсер до метки', bind = true,
-    desc = 'Ставит метку-круг на вашу позицию по бинду (повторное нажатие убирает) и рисует её в мире.', update = wplineUpdate,
+    desc = 'Ставит метку-круг на вашу позицию по бинду (повторное нажатие убирает), рисует её в мире и линию от вас до неё.', update = wplineUpdate,
     onEnable = function() wplinePrevX, wplinePrevY = nil, nil end }
 
 registerFeature { id = 'domkrat', group = 'Биндер', name = 'Домкрат', bind = true,
-    desc = 'Отправляет команду /domkrat.', command = '/domkrat', update = function() end }
+    desc = 'Отправляет команду /domkrat.', command = '/domkrat' }
 registerFeature { id = 'adrenaline', group = 'Биндер', name = 'Адреналин', bind = true,
-    desc = 'Отправляет команду /adrenaline.', command = '/adrenaline', update = function() end }
+    desc = 'Отправляет команду /adrenaline.', command = '/adrenaline' }
 registerFeature { id = 'limit', group = 'Биндер', name = 'Лимит', bind = true,
-    desc = 'Ставит первый лимит, затем через 100 мс - второй (значения в настройках).', update = function() end }
+    desc = 'Ставит первый лимит, затем через 100 мс - второй (значения в настройках).' }
 registerFeature { id = 'parachute', group = 'Биндер', name = 'Парашют', bind = true,
-    desc = 'Открывает меню транспорта и переключает торможение с парашютом.', update = function() end }
+    desc = 'Открывает меню транспорта и переключает торможение с парашютом.' }
 registerFeature { id = 'sport', group = 'Биндер', name = 'Спорт-режим', bind = true,
-    desc = 'Отправляет команду /style.', command = '/style', update = function() end }
+    desc = 'Отправляет команду /style.', command = '/style' }
 registerFeature { id = 'sbiv', group = 'Биндер', name = 'Сбив анимации', bind = true,
-    desc = 'Отправляет команду /piss.', command = '/piss', update = function() end }
+    desc = 'Отправляет команду /piss.', command = '/piss' }
 registerFeature { id = 'fogdist', group = 'Биндер', name = 'Fogdist', bind = true,
-    desc = 'Меняет дальность прорисовки по горячей клавише.', command = '/fogdist', update = function() end }
+    desc = 'Меняет дальность прорисовки по горячей клавише.', command = '/fogdist' }
 
 local otherFeatures = {
     { 'timer', 'Таймер ввода капчи', 'Показывает время ввода капчи.' },
@@ -6688,7 +6818,7 @@ local otherFeatures = {
     { 'vehiclehp', 'VehicleHP', 'Показывает над транспортом, в котором вы сидите, его HP, скорость и состояние дверей.' },
 }
 for _, item in ipairs(otherFeatures) do
-    local update = function() end
+    local update = nil -- без update функция не вызывается в главном цикле каждый кадр
     if item[1] == 'pluschat' then update = function() HH.tickPlusChat() end end
     if item[1] == 'servertime' then update = function() HH.tickCTime() end end
     if item[1] == 'vehiclehp' then update = function() HH.tickVehicleHP() end end
@@ -6714,8 +6844,7 @@ registerFeature { id = 'sampcursorpatch', group = 'Скрипты', name = 'Samp
         HH.toast('Samp-Cursor-Patch', 'Плагин уже загружен в игру. Полностью он отключится после перезапуска игры.', 'info')
     end }
 registerFeature { id = 'delfamcarname', group = 'Скрипты', name = 'DelFamCarName',
-    desc = 'Сам закрывает окно «Аренда семейного авто».',
-    update = function() end }
+    desc = 'Сам закрывает окно «Аренда семейного авто».' }
 registerFeature { id = 'newmoneyseparator', group = 'Скрипты', name = 'NewMoneySeparator',
     desc = 'Разделяет суммы денег точками в чате, диалогах, текстдравах и CEF-интерфейсе. Символы и модули - в настройках.',
     update = function() HH.tickMoney() end,
@@ -6730,7 +6859,6 @@ registerFeature { id = 'newmoneyseparator', group = 'Скрипты', name = 'Ne
 
 registerFeature { id = 'oldmoneyseparator', group = 'Скрипты', name = 'OldMoneySeparator',
     desc = 'Показывает деньги по-старому, с запятыми ($1,234,567), в чате, диалогах, текстдравах и 3D-тексте.',
-    update = function() end,
     onEnable = function()
         HH.toast('OldMoneySeparator', 'Функция включена. Для стабильной работы перезайдите на сервер: уже созданные текстдравы и 3D-тексты обновятся только после перезахода.', 'warn', 9)
     end,
@@ -7389,15 +7517,49 @@ do
             if not okS or not streamed then return false end
             local okN, bs = pcall(raknetNewBitStream)
             if not okN or not bs then return false end
+            emulatingNameTag = true
             local okSend = pcall(function()
                 raknetBitStreamWriteInt16(bs, id)
                 raknetBitStreamWriteBool(bs, want)
                 raknetEmulRpcReceiveBitStream(80, bs)
             end)
+            emulatingNameTag = false
             pcall(raknetDeleteBitStream, bs)
             if okSend then nameTagSent[id] = want end
             return okSend
         end
+
+        -- Состояние ников, которое задал САМ СЕРВЕР (RPC 80 ShowPlayerNameTagForPlayer).
+        -- Например, ник скрыт маской: srvTag[id] = false. При восстановлении возвращаем именно его,
+        -- а не показываем всем подряд (раньше выключение функции раскрывало ники игроков в масках).
+        srvTag = {}
+        emulatingNameTag = false
+
+        function serverNameTagVisible(id)
+            return srvTag[id] ~= false
+        end
+
+        addEventHandler('onReceiveRpc', function(rpcId, bs)
+            if emulatingNameTag or not bs then return end
+            if rpcId == 139 then -- InitGame: новый заход на сервер, старые данные не актуальны
+                srvTag = {}; nameTagSent = {}
+                return
+            end
+            if rpcId ~= 80 and rpcId ~= 137 and rpcId ~= 138 then return end
+            local okO, start = pcall(raknetBitStreamGetReadOffset, bs)
+            if not okO or start == nil then return end
+            pcall(function()
+                local id = raknetBitStreamReadInt16(bs)
+                if rpcId == 80 then
+                    srvTag[id] = raknetBitStreamReadInt8(bs) ~= 0
+                else -- 137 вход / 138 выход игрока: id освободился
+                    srvTag[id] = nil
+                end
+                -- кэш отправленного сбрасываем, чтобы скрытие при включённой функции сразу применилось снова
+                nameTagSent[id] = nil
+            end)
+            bsSetOffset(bs, start)
+        end)
 
         function applyNameTagState(forceRestore)
             if not isSampAvailable() then return end
@@ -7419,7 +7581,7 @@ do
                 end
             elseif forceRestore then
                 for _, id in ipairs(ids) do
-                    if id ~= myId then setNameTagVisible(id, true) end
+                    if id ~= myId then setNameTagVisible(id, serverNameTagVisible(id)) end
                 end
             end
         end
@@ -7448,7 +7610,7 @@ do
             if okMax and type(maxId) == 'number' then
                 local myId = getNameTagLocalId()
                 for id = 0, maxId do
-                    if id ~= myId then setNameTagVisible(id, true) end
+                    if id ~= myId then setNameTagVisible(id, serverNameTagVisible(id)) end
                 end
             end
             hideAllNameTags[0] = old
@@ -7906,10 +8068,8 @@ function onSendRpc(id, bs, priority, reliability, orderingChannel, shiftTs)
 end
 
 local function featureEnabled(id)
-    for _, f in ipairs(HH.features) do
-        if f.id == id then return f.enabled[0] end
-    end
-    return false
+    local f = HH.featById[id]
+    return f ~= nil and f.enabled[0] == true
 end
 
 HH.HirotoParachuteBusy = false
@@ -8145,16 +8305,11 @@ function HH.HirotoPollMouseBindings()
         for _, f in ipairs(HH.features) do f.firePending = false end
         return
     end
+    -- и клавиатура, и боковые кнопки мыши ставят firePending в onWindowMessage, здесь только выполнение
     for _, f in ipairs(HH.features) do
-
         if f.firePending then
             f.firePending = false
             featureHotkeyCallback(f)()
-        end
-        if f.bind and f.mouseKey then
-            local down = isKeyDown(f.mouseKey)
-            if down and not f.mouseDown then featureHotkeyCallback(f)() end
-            f.mouseDown = down
         end
     end
 end
@@ -8909,21 +9064,17 @@ local function tabAbout(w)
         HH.infoRow('Хелпер-игроков рядом', tostring(#HH.lab.list), iw)
         if N.err and N.err ~= '' then HH.infoRow('Ошибка', N.err, iw) end
         imgui.Dummy(V2(1, D(8)))
-        if Toggle('hhlabel', HH.labOn, 'Показывать алмаз над игроками, которые пользуются хелпером') then
-            ini.hhlabel.enabled = HH.labOn[0]; dirty = true
+        local hl = ini.hhlabel
+        local function tgRow(id, ptr, key, text, tip)
+            if Toggle(id, ptr, tip) then hl[key] = ptr[0]; dirty = true end
+            imgui.SameLine(0, D(10))
+            imgui.Text(text)
         end
-        imgui.SameLine(0, D(10))
-        imgui.Text('Метка-алмаз над игроками с хелпером')
+        tgRow('hhlabel', HH.labOn, 'enabled', 'Кристалл над игроками с хелпером',
+            'Показывать кристалл над игроками, которые пользуются хелпером')
         Gap(-D(2))
-        Dim('Алмаз видят все, у кого включена эта настройка, над всеми, кто пользуется хелпером, независимо от их настроек.', iw)
-        imgui.Dummy(V2(1, D(6)))
-        if Slider('Дальность метки', 'labd', HH.labDistP, 5, 100, '%.0f м', iw) then
-            ini.hhlabel.maxDist = math.floor(HH.labDistP[0] + 0.5); dirty = true
-        end
-        imgui.Dummy(V2(1, D(2)))
-        if Slider('Высота метки (смещение)', 'laby', HH.labYP, -100, 100, '%.0f', iw) then
-            ini.hhlabel.yOffset = math.floor(HH.labYP[0] + 0.5); dirty = true
-        end
+        Dim('Кристалл - объект в мире: уменьшается с расстоянием вместе с игроком и всегда висит над головой, '
+            .. 'не закрывая его. Его видят все, у кого включена эта настройка, над всеми, кто пользуется хелпером.', iw)
     end)
 
     Card('ab_feat', w, 0, function(iw)
@@ -9309,6 +9460,38 @@ function HH.colARGB(label, tbl, key)
     end)
 end
 
+-- Выбор шрифта из установленных в системе: выпадающий список с поиском.
+function HH.fontPick(label, tbl, key)
+    local fw = math.min(D(240), HH.cw() - D(120))
+    return HH.row(label, fw, function()
+        local changed = false
+        local cur = tostring(tbl[key] or '')
+        HH.pushFrame()
+        imgui.PushItemWidth(fw)
+        local flags = imgui.ComboFlags and imgui.ComboFlags.HeightLarge or 0
+        if imgui.BeginCombo('##fp' .. label .. key, u8(cur), flags) then
+            local fid = 'fpf_' .. label .. key
+            local buf = HH.tb[fid]
+            if not buf then buf = imgui.new.char[48](); HH.tb[fid] = buf end
+            imgui.PushItemWidth(-1)
+            imgui.InputText('##fpq' .. label .. key, buf, 47)
+            imgui.PopItemWidth()
+            local q = HH.rlower(u8:decode(HH.ffi.string(buf)))
+            for i, name in ipairs(HH.sysFonts()) do
+                if q == '' or HH.rlower(name):find(q, 1, true) then
+                    if imgui.Selectable(u8(name) .. '##fpi' .. i, name == cur) then
+                        tbl[key] = name; dirty = true; changed = true
+                    end
+                end
+            end
+            imgui.EndCombo()
+        end
+        imgui.PopItemWidth()
+        HH.popFrame()
+        return changed
+    end)
+end
+
 function HH.flags(tbl, key, list)
     local cw = HH.cw()
     local dl = imgui.GetWindowDrawList()
@@ -9381,9 +9564,7 @@ function HH.bindButton(f, w)
     end
 end
 
-function HH.feat(id)
-    for _, f in ipairs(HH.features) do if f.id == id then return f end end
-end
+function HH.feat(id) return HH.featById[id] end
 
 function HH.stats()
     local c = ini.captcha
@@ -9594,6 +9775,13 @@ HH.modals.vehiclehp = { title = 'VehicleHP', draw = function()
     HH.chk('Показывать скорость (км/ч)', v, 'speed')
     HH.chk('Показывать замок (LOCK / OPEN)', v, 'lock')
     HH.colRGB('Цвет текста##vhpc', v, 'color')
+    HH.gap(4)
+    HH.head('Шрифт')
+    HH.fontPick('Шрифт##vhpf', v, 'font')
+    HH.inputI('Размер##vhps', v, 'size', 6, 40)
+    HH.flags(v, 'style', HH.fontFlags)
+    HH.note('Список - шрифты, установленные в Windows. Начните вводить название в поле сверху списка, чтобы найти шрифт.')
+    if HH.btn('Обновить список', 170, 'secondary', 'vhpfr') then HH.sysFonts(true) end
 end }
 
 HH.modals.settime = { title = 'Смена погоды и времени', draw = function()
@@ -9836,6 +10024,19 @@ HH.modals.wpline = { title = 'Трейсер до метки', draw = function()
     HH.sliderI('Толщина линий##wmw', w, 'markerWidth', 1, 6)
     HH.sliderF('Смещение от земли, м##wg', w, 'groundOffset', 0.0, 0.2)
     HH.colARGB('Цвет значка##wmc', w, 'markerColor')
+    HH.gap(4)
+    HH.head('Линия до метки')
+    HH.chk('Рисовать линию от игрока до метки', w, 'lineOn')
+    if w.lineOn then
+        HH.sliderI('Толщина линии##wlw', w, 'lineWidth', 1, 6)
+        HH.colARGB('Цвет линии##wlc', w, 'lineColor')
+        HH.chk('Тёмная обводка (видно на светлом фоне)', w, 'lineShadow')
+        HH.sliderF('Высота линии на персонаже, м##wlf', w, 'lineFromH', 0.0, 2.0, '%.2f')
+        HH.sliderF('Высота линии на метке, м##wlt', w, 'lineToH', 0.0, 3.0, '%.2f')
+        HH.note('На персонаже: 0 - ноги, ~1 - пояс, ~1.7 - голова. На метке: 0 - у самого значка.')
+    end
+    HH.gap(4)
+    HH.head('Поведение')
     HH.chk('Разворачивать к метке', w, 'autoRotate')
     HH.chk('Удалять метку, когда дошёл до неё', w, 'autoRemove')
     HH.gap()
@@ -9919,7 +10120,9 @@ local function drawFeatureModals(wp, W, H)
     local MW = m.width and m.width() or D(440)
 
     pushA(ma)
-    imgui.SetNextWindowPos(V2(wp.x + W / 2, wp.y + H / 2), imgui.Cond.Appearing, V2(0.5, 0.5))
+    -- окно всегда по центру экрана: высота меняется (раскрытие настроек), а с Cond.Appearing оно уезжало
+    local io = imgui.GetIO()
+    imgui.SetNextWindowPos(V2(io.DisplaySize.x / 2, io.DisplaySize.y / 2), imgui.Cond.Always, V2(0.5, 0.5))
     imgui.PushStyleVarFloat(imgui.StyleVar.WindowRounding, R)
     imgui.PushStyleVarFloat(imgui.StyleVar.PopupRounding, R)
     imgui.PushStyleVarFloat(imgui.StyleVar.WindowBorderSize, 1.5)
@@ -9943,7 +10146,22 @@ local function drawFeatureModals(wp, W, H)
         if not show then
             HH.modalClose = true
         else
-            local ok, err = pcall(HH.box, 'm_' .. id, MW, m.draw)
+            -- если окно не помещается в экран - содержимое прокручивается, шапка и «Готово» остаются видны
+            local used = imgui.GetCursorScreenPos().y - imgui.GetWindowPos().y
+            local maxH = math.floor(io.DisplaySize.y - D(40) - used - D(38) - D(18) - D(12))
+            local need = HH.boxH['m_' .. id]
+            local ok, err
+            if need and maxH > D(120) and need > maxH then
+                imgui.PushStyleVarVec2(imgui.StyleVar.WindowPadding, V2(0, 0))
+                imgui.BeginChild('##mscroll', V2(MW + D(16), maxH), false)
+                imgui.PopStyleVar()
+                ok, err = pcall(HH.box, 'm_' .. id, MW, m.draw)
+                if not ok then recover(snap) end
+                imgui.EndChild()
+                imgui.Dummy(V2(1, D(4)))
+            else
+                ok, err = pcall(HH.box, 'm_' .. id, MW, m.draw)
+            end
             if not ok then
                 recover(snap); failed = true
                 print('[HirotoHelper] окно «' .. tostring(id) .. '»: ' .. tostring(err))
@@ -11119,29 +11337,32 @@ function sampev.onShowTextDraw(textdrawId, data)
     return r2 or r1 or r0
 end
 
+HH.s.paraBody = HH.dec('Моментальное торможение с парашютом')
+HH.s.paraTag = HH.dec('[Тюнинг]')
+
 function sampev.onServerMessage(color, text)
-    do
-        local body = u8:decode('Моментальное торможение с парашютом')
-        local tag = u8:decode('[Тюнинг]')
-        if text:find(body, 1, true) then
-            local a, b = text:find(tag, 1, true)
-            if a then
-                text = (text:sub(1, a - 1) .. '[Hiroto Helper]' .. text:sub(b + 1)):gsub('{%x%x%x%x%x%x}', '')
-                local ac = T.accent or { 0.55, 0.36, 0.96 }
-                local r = math.floor(ac[1] * 255 + 0.5)
-                local g = math.floor(ac[2] * 255 + 0.5)
-                local bl = math.floor(ac[3] * 255 + 0.5)
-                color = bit.tobit(r * 16777216 + g * 65536 + bl * 256 + 255)
-            end
+    -- changed = сообщение изменено хоть одним обработчиком; тогда в конце обязательно возвращаем новое
+    local changed = false
+    if text:find(HH.s.paraBody, 1, true) then
+        local a, b = text:find(HH.s.paraTag, 1, true)
+        if a then
+            text = (text:sub(1, a - 1) .. '[Hiroto Helper]' .. text:sub(b + 1)):gsub('{%x%x%x%x%x%x}', '')
+            local ac = T.accent or { 0.55, 0.36, 0.96 }
+            local r = math.floor(ac[1] * 255 + 0.5)
+            local g = math.floor(ac[2] * 255 + 0.5)
+            local bl = math.floor(ac[3] * 255 + 0.5)
+            color = bit.tobit(r * 16777216 + g * 65536 + bl * 256 + 255)
+            changed = true
         end
     end
     local r0 = HH.safe(HH.omMsg, color, text)
-    if type(r0) == 'table' then color, text = r0[1], r0[2] end
+    if type(r0) == 'table' then color, text, changed = r0[1], r0[2], true end
     local r1 = HH.safe(HH.msMsg, color, text)
-    if type(r1) == 'table' then color, text = r1[1], r1[2] end
+    if type(r1) == 'table' then color, text, changed = r1[1], r1[2], true end
     local r2 = HH.safe(HH.onMsg, color, text)
     if r2 == false then return false end
-    return r2 or r1 or r0
+    if type(r2) == 'table' then return r2 end
+    if changed then return { color, text } end
 end
 
 function sampev.onTextDrawSetString(id, text)
@@ -11223,23 +11444,29 @@ HH.net = { online = 0, total = 0, users = {}, ok = false, okAt = 0, last = nil, 
     fails = 0, nextAt = os.clock() + 10, allDone = false, cfgN = 0, cfgs = {}, err = '', rt = nil }
 HH.lab = { list = {}, at = 0, t = nil }
 
--- Настройки метки. dv = версия схемы настроек: при переходе на v2 дальность ставится 20 м и метка включается.
+-- Параметры метки зашиты в скрипт и в игре не настраиваются (в меню только вкл/выкл).
+HH.LAB_CFG = {
+    maxDist = 50,    -- дальность, м
+    height  = 0.30,  -- зазор над головой, м
+    size    = 0.5,   -- высота кристалла, м
+}
+HH.LAB_LIFT = true  -- поднимать кристалл над ником SA-MP с расстоянием
+HH.LAB_RING = true  -- кольцо-орбита со спутником вокруг кристалла
+
+-- dv = версия схемы настроек; в hirotohelper.ini от метки остаётся только enabled
 function HH.initLabCfg()
     local hl = ini.hhlabel
     if type(hl) ~= 'table' then hl = {}; ini.hhlabel = hl end
-    if hl.dv ~= 2 then
-        hl.dv, hl.maxDist, hl.enabled = 2, 20, true
-        hl.showSelf = nil
+    if hl.dv ~= 5 then
+        if hl.dv ~= 2 and hl.dv ~= 3 and hl.dv ~= 4 then hl.enabled = true end
+        hl.dv = 5
+        hl.maxDist, hl.height, hl.size, hl.yOffset, hl.lift, hl.ring, hl.showSelf = nil, nil, nil, nil, nil, nil, nil
         dirty = true
     end
-    hl.maxDist = math.max(5, math.min(100, tonumber(hl.maxDist) or 20))
-    hl.yOffset = math.max(-100, math.min(100, tonumber(hl.yOffset) or 0))
     hl.enabled = hl.enabled == true
 end
 HH.initLabCfg()
 HH.labOn = imgui.new.bool(ini.hhlabel.enabled)
-HH.labDistP = imgui.new.float(ini.hhlabel.maxDist)
-HH.labYP = imgui.new.float(ini.hhlabel.yOffset)
 
 function HH.urlenc(str)
     return (tostring(str):gsub('[^%w%-_%.~]', function(c) return string.format('%%%02X', c:byte()) end))
@@ -11632,7 +11859,7 @@ function HH.labRefresh()
         if ok and ped ~= PLAYER_PED then -- на своём персонаже метку не показываем
             local nick = sampGetPlayerNickname(id)
             if nick and HH.net.users[nick:lower()] then
-                local e = old[ped] or { ped = ped, fade = 0, vis = false, visAt = 0 }
+                local e = old[ped] or { ped = ped, fade = 0, vis = false, visAt = 0, hid = 0 }
                 e.id = id
                 list[#list + 1] = e
             end
@@ -11641,17 +11868,76 @@ function HH.labRefresh()
     HH.lab.list = list
 end
 
--- Без аллокаций на кадр: пул граней, общие ImVec2 и упаковка цвета числами.
-HH.labPool = (function()
-    local p = {}
-    for i = 1, 8 do p[i] = { vy = 0, x1 = 0, z1 = 0, x2 = 0, z2 = 0, avgz = 0 } end
-    return p
+-- ===== 3D-метка: кристалл над головой =====
+-- Метка - настоящий объект в мире: вершины кристалла считаются в мировых координатах и проецируются
+-- на экран, поэтому он уменьшается с расстоянием так же, как игрок, и всегда стоит НАД головой
+-- (зазор задаётся в метрах). Вдали кристалл не становится меньше ~22 px, чтобы оставаться читаемым,
+-- вблизи - больше ~90 px, чтобы не закрывать экран. Отрисовка: грани с освещением (видны только
+-- передние, задние отсекаются), тонкие светлые рёбра, мягкое свечение, орбита-кольцо и блик.
+
+pcall(HH.ffi.cdef, 'typedef struct { float x, y, z; } HH_V3;')
+HH.labBoneV = HH.ffi.new('HH_V3')
+-- (обёртки в function() - в главном чанке уже ~200 локальных переменных, это предел Lua)
+HH.labBoneFn = (function()
+    -- CPed::GetBonePosition(RwV3d& out, int boneId, bool updateSkin), кость 8 - голова
+    local ok, fn = pcall(HH.ffi.cast, 'void (__thiscall*)(void*, HH_V3*, int, bool)', 0x5E4280)
+    return ok and fn or nil
 end)()
-HH.labEqX, HH.labEqZ = { 0, 0, 0, 0 }, { 0, 0, 0, 0 }
-HH.labQ = { V2(0, 0), V2(0, 0), V2(0, 0), V2(0, 0) }
+
+-- верх головы игрока в мире; если кость не получилась - от центра модели
+function HH.labHead(ped)
+    local x, y, z = getCharCoordinates(ped)
+    local fn = HH.labBoneFn
+    if fn then
+        local v = HH.labBoneV
+        local ok = pcall(function()
+            local p = getCharPointer(ped)
+            if not p or p == 0 then error('no ped') end
+            fn(HH.ffi.cast('void*', p), v, 8, true)
+        end)
+        if ok and v.x == v.x and v.z == v.z then
+            local dx, dy, dz = v.x - x, v.y - y, v.z - z
+            if dx * dx + dy * dy + dz * dz < 4 then return v.x, v.y, v.z + 0.13 end
+        end
+    end
+    return x, y, z + 0.85
+end
+
+HH.LAB = { TOP = 0.16, BOT = 0.27, RAD = 0.115, SIDES = 6, RING = 0.22, RSEG = 32 }
+HH.labW = { x = {}, y = {}, z = {}, sx = {}, sy = {} } -- вершины кристалла: 1..6 пояс, 7 верх, 8 низ
+HH.labR = { x = {}, y = {}, z = {}, sx = {}, sy = {}, back = {} } -- точки кольца
+HH.labFaces = (function()
+    local faces = {}
+    for i = 1, HH.LAB.SIDES do
+        local j = i % HH.LAB.SIDES + 1
+        faces[#faces + 1] = { 7, i, j, false, i }  -- верхняя грань
+        faces[#faces + 1] = { 8, j, i, true, i }   -- нижняя грань
+    end
+    return faces
+end)()
+HH.labQ = { V2(0, 0), V2(0, 0), V2(0, 0), V2(0, 0), V2(0, 0), V2(0, 0) }
+HH.labOrder = {}
 
 function HH.labPack(r, g, b, a)
     return b8(r) + b8(g) * 256 + b8(b) * 65536 + b8(a) * 16777216
+end
+
+-- проверка видимости с задержкой: прячем только после двух подряд «закрыто» по обеим точкам
+function HH.labLos(e, t, cx, cy, cz, hx, hy, hz)
+    if t - e.visAt < 0.1 then return end
+    e.visAt = t
+    local function blocked(z)
+        local okL, hit = pcall(processLineOfSight, cx, cy, cz, hx, hy, z,
+            true, false, false, true, false, false, true, false)
+        return okL and hit
+    end
+    if blocked(hz - 0.05) and blocked(hz - 0.55) then
+        e.hid = (e.hid or 0) + 1
+        if e.hid >= 2 then e.vis = false end
+    else
+        e.hid = 0
+        e.vis = true
+    end
 end
 
 function HH.labDraw()
@@ -11663,117 +11949,222 @@ function HH.labDraw()
     local list = L.list
     if #list == 0 then return end
     if sampIsScoreboardOpen() then return end
-    local cfg = ini.hhlabel
+
+    local cfg = HH.LAB_CFG
     local maxD = cfg.maxDist
     local cx, cy, cz = getActiveCameraCoordinates()
     local lx, ly, lz = getActiveCameraPointAt()
     local fx, fy, fz = lx - cx, ly - cy, lz - cz
-    local dl = imgui.GetBackgroundDrawList()
-    local acc, acc2 = T.accent, T.accent2
-    local mr, mg, mb = acc[1], acc[2], acc[3]
-    local nr, ng, nb = mr + (1 - mr) * 0.45, mg + (1 - mg) * 0.45, mb + (1 - mb) * 0.45
-    local fr, fg, fb = acc2[1] * 0.70, acc2[2] * 0.70, acc2[3] * 0.70
-    local Q, pool, eqx, eqz = HH.labQ, HH.labPool, HH.labEqX, HH.labEqZ
-    local sqrt, sin, cos, min, max = math.sqrt, math.sin, math.cos, math.min, math.max
-    local fade = min(1, dt * 12)
-    local labPack = HH.labPack
+    local fl = math.sqrt(fx * fx + fy * fy + fz * fz)
+    if fl < 1e-6 then return end
+    fx, fy, fz = fx / fl, fy / fl, fz / fl
+    local sqrt, min, max = math.sqrt, math.min, math.max
+    local fade = min(1, dt * 10)
 
+    -- 1) обновление состояния и выбор, кого рисовать (дальние первыми)
+    local order, n = HH.labOrder, 0
     for _, e in ipairs(list) do
+        local target = 0
         if doesCharExist(e.ped) and not isCharDead(e.ped) then
-            local x, y, z = getCharCoordinates(e.ped)
-            local dx, dy, dz = x - cx, y - cy, z + 2.1 - cz
-            local dist = sqrt(dx * dx + dy * dy + dz * dz)
-            local target = 0
-            -- только в пределах дальности и только перед камерой (за спиной проекция даёт ложные координаты)
-            if dist <= maxD and dx * fx + dy * fy + dz * fz > 0 then
-                -- не показываем сквозь стены: луч от камеры к голове игрока (проверка раз в ~0.12 с)
-                if t - e.visAt > 0.12 then
-                    e.visAt = t
-                    local okL, hit = pcall(processLineOfSight, cx, cy, cz, x, y, z + 0.8,
-                        true, false, false, true, false, false, true, false)
-                    e.vis = not (okL and hit)
-                end
+            -- позиция берётся каждый кадр без сглаживания: иначе метка отстаёт от бегущего игрока и «плавает»
+            local hx, hy, hz = HH.labHead(e.ped)
+            e.hx, e.hy, e.hz = hx, hy, hz
+            local dx, dy, dz = e.hx - cx, e.hy - cy, e.hz - cz
+            e.dist = sqrt(dx * dx + dy * dy + dz * dz)
+            if e.dist <= maxD and e.dist > 1.2 and dx * fx + dy * fy + dz * fz > 0.5 then
+                HH.labLos(e, t, cx, cy, cz, hx, hy, hz)
                 if e.vis then target = 1 end
             end
             e.fade = e.fade + (target - e.fade) * fade
-            if e.fade > 0.03 then
-                local sx, sy = wplineWorldToScreen(x, y, z + 2.1)
-                if sx then
-                    local a = max(0, min(1, (maxD - dist) / (maxD * 0.35))) * e.fade
-                    local k = max(0.55, min(1.15, 1.15 - dist / maxD * 0.55))
-                    local hw, hh = 15 * k, 25 * k
-                    local mx = sx
-                    local my = sy - cfg.yOffset + sin(t * 2.2 + e.id) * 2.5 - hh * 0.35
-                    local c1 = Q[1]
-                    c1.x, c1.y = mx, my
-                    for g = 3, 1, -1 do
-                        dl:AddCircleFilled(c1, hh * (0.5 + g * 0.22), labPack(mr, mg, mb, 0.06 * a), 24)
-                    end
-                    local ang = t * 1.1 + e.id * 1.7
-                    for i = 1, 4 do
-                        local a0 = ang + (i - 1) * 1.5707963
-                        eqx[i], eqz[i] = cos(a0), sin(a0)
-                    end
-                    for i = 1, 4 do
-                        local j = i % 4 + 1
-                        local p = pool[2 * i - 1]
-                        p.vy, p.x1, p.z1, p.x2, p.z2 = -1, eqx[i], eqz[i], eqx[j], eqz[j]
-                        p.avgz = (p.z1 + p.z2) / 3
-                        p = pool[2 * i]
-                        p.vy, p.x1, p.z1, p.x2, p.z2 = 1, eqx[j], eqz[j], eqx[i], eqz[i]
-                        p.avgz = (p.z1 + p.z2) / 3
-                    end
-                    for i = 2, 8 do -- сортировка вставками по глубине (дальние первыми)
-                        local cur, j = pool[i], i - 1
-                        while j >= 1 and pool[j].avgz > cur.avgz do pool[j + 1] = pool[j]; j = j - 1 end
-                        pool[j + 1] = cur
-                    end
-                    local ol = labPack(1, 1, 1, 0.55 * a)
-                    local q0, q1, q2 = Q[2], Q[3], Q[4]
-                    for i = 1, 8 do
-                        local f = pool[i]
-                        q1.x, q1.y = mx + f.x1 * hw, my
-                        q2.x, q2.y = mx + f.x2 * hw, my
-                        q0.x, q0.y = mx, my + f.vy * hh
-                        local br = max(0, min(1, (f.avgz + 1) / 2))
-                        local r, g, b
-                        if br > 0.5 then
-                            local s = (br - 0.5) * 2
-                            r, g, b = mr + (nr - mr) * s, mg + (ng - mg) * s, mb + (nb - mb) * s
-                        else
-                            local s = br * 2
-                            r, g, b = fr + (mr - fr) * s, fg + (mg - fg) * s, fb + (mb - fb) * s
-                        end
-                        dl:AddTriangleFilled(q0, q1, q2, labPack(r, g, b, (0.75 + 0.2 * br) * a))
-                        dl:AddTriangle(q0, q1, q2, ol, 1)
-                    end
-                    -- блик на ближайшей грани
-                    local bf = pool[8]
-                    local gx = mx + (bf.x1 + bf.x2) * 0.5 * hw * 0.5
-                    local gy = my + bf.vy * hh * 0.45
-                    local gl = max(0, (bf.avgz + 1) / 2 - 0.3)
-                    if gl > 0.05 then
-                        local gr = (3 + 5 * gl) * k
-                        local gc = labPack(1, 1, 1, gl * a)
-                        local v0, v1, v2, v3 = Q[1], Q[2], Q[3], Q[4]
-                        v0.x, v0.y, v1.x, v1.y = gx, gy - gr, gx + gr * 0.25, gy
-                        v2.x, v2.y, v3.x, v3.y = gx, gy + gr, gx - gr * 0.25, gy
-                        dl:AddQuadFilled(v0, v1, v2, v3, gc)
-                        v0.x, v0.y, v1.x, v1.y = gx - gr, gy, gx, gy - gr * 0.25
-                        v2.x, v2.y, v3.x, v3.y = gx + gr, gy, gx, gy + gr * 0.25
-                        dl:AddQuadFilled(v0, v1, v2, v3, gc)
-                    end
-                end
+            if e.fade > 0.02 then n = n + 1; order[n] = e end
+        else
+            e.fade = 0
+        end
+    end
+    for i = n + 1, #order do order[i] = nil end
+    if n == 0 then return end
+    table.sort(order, function(a, b) return a.dist > b.dist end)
+
+    local dl = imgui.GetBackgroundDrawList()
+    for i = 1, n do HH.labOne(dl, order[i], t, cx, cy, cz, fx, fy, fz, cfg) end
+end
+
+(function()
+local function labMix(a, b, k) return a + (b - a) * k end
+
+function HH.labOne(dl, e, t, cx, cy, cz, fx, fy, fz, cfg)
+    local G, W, R, Q = HH.LAB, HH.labW, HH.labR, HH.labQ
+    local sin, cos, min, max, sqrt = math.sin, math.cos, math.min, math.max, math.sqrt
+    local pack = HH.labPack
+    local hx, hy, hz = e.hx, e.hy, e.hz
+
+    -- пикселей на метр на этой дистанции: меряем отрезок поперёк взгляда (вправо от камеры),
+    -- чтобы при взгляде сверху вниз размер не «прыгал»
+    local rx, ry = fy, -fx
+    local rl = sqrt(rx * rx + ry * ry)
+    if rl < 1e-3 then rx, ry = 1, 0 else rx, ry = rx / rl, ry / rl end
+    local sx0, sy0 = wplineWorldToScreen(hx, hy, hz)
+    local sx1, sy1 = wplineWorldToScreen(hx + rx, hy + ry, hz)
+    if not (sx0 and sy0 and sx1 and sy1) then return end
+    local ppm = sqrt((sx1 - sx0) ^ 2 + (sy1 - sy0) ^ 2)
+    if ppm < 0.5 then return end
+
+    -- размер в мире, с ограничением по пикселям (читается вдали и не закрывает экран вблизи)
+    local sc = cfg.size / (G.TOP + G.BOT) -- cfg.size = высота кристалла в метрах
+    local hpx = (G.TOP + G.BOT) * sc * ppm
+    local minPx, maxPx = 22 * S, 90 * S
+    if hpx < minPx then sc = sc * minPx / hpx elseif hpx > maxPx then sc = sc * maxPx / hpx end
+    hpx = (G.TOP + G.BOT) * sc * ppm
+
+    -- зазор над головой: в метрах, плюс подъём над ником SA-MP с расстоянием, не меньше 6 px
+    local gap = cfg.height + (HH.LAB_LIFT and e.dist * 0.035 or 0)
+    if gap * ppm < 6 * S then gap = 6 * S / ppm end
+    -- без покачивания вверх-вниз: кристалл стоит над головой неподвижно, только вращается
+    local ox, oy, oz = hx, hy, hz + gap + G.BOT * sc
+
+    -- плавное исчезновение у края дальности
+    local a = max(0, min(1, (cfg.maxDist - e.dist) / (cfg.maxDist * 0.2))) * e.fade
+    if a < 0.02 then return end
+
+    -- вершины кристалла
+    local ang = t * 1.1 + e.id * 0.7
+    local step = 2 * math.pi / G.SIDES
+    for i = 1, G.SIDES do
+        local aa = ang + (i - 1) * step
+        W.x[i], W.y[i], W.z[i] = ox + cos(aa) * G.RAD * sc, oy + sin(aa) * G.RAD * sc, oz
+    end
+    W.x[7], W.y[7], W.z[7] = ox, oy, oz + G.TOP * sc
+    W.x[8], W.y[8], W.z[8] = ox, oy, oz - G.BOT * sc
+    for i = 1, 8 do
+        if (W.x[i] - cx) * fx + (W.y[i] - cy) * fy + (W.z[i] - cz) * fz < 0.3 then return end
+        local px, py = wplineWorldToScreen(W.x[i], W.y[i], W.z[i])
+        if not (px and py) then return end
+        W.sx[i], W.sy[i] = px, py
+    end
+    local sw, sh = getScreenResolution()
+    local scx, scy = (W.sx[7] + W.sx[8]) * 0.5, (W.sy[7] + W.sy[8]) * 0.5
+    if scx < -hpx or scx > sw + hpx or scy < -hpx or scy > sh + hpx then return end
+
+    -- цвета темы
+    local A1, A2 = T.accent, T.accent2
+    local midR, midG, midB = labMix(A1[1], A2[1], 0.5), labMix(A1[2], A2[2], 0.5), labMix(A1[3], A2[3], 0.5)
+
+    -- мягкое свечение позади
+    local c = Q[1]
+    c.x, c.y = scx, scy
+    for g = 3, 1, -1 do
+        dl:AddCircleFilled(c, hpx * (0.30 + g * 0.16), pack(midR, midG, midB, 0.07 * a), 28)
+    end
+
+    -- кольцо-орбита (немного наклонено); задняя половина рисуется до кристалла, передняя - после
+    local ringOn = HH.LAB_RING
+    local rth = max(1, min(2.2 * S, hpx * 0.035))
+    if ringOn then
+        local ra = -t * 0.7 + e.id
+        local depthC = (ox - cx) * fx + (oy - cy) * fy + (oz - cz) * fz
+        for k = 0, G.RSEG do
+            local th = ra + k * 2 * math.pi / G.RSEG
+            local px, py, pz = ox + cos(th) * G.RING * sc, oy + sin(th) * G.RING * sc, oz - 0.02 * sc + sin(th) * 0.07 * sc
+            local sx, sy = wplineWorldToScreen(px, py, pz)
+            if not (sx and sy) then ringOn = false; break end
+            R.sx[k], R.sy[k] = sx, sy
+            R.back[k] = (px - cx) * fx + (py - cy) * fy + (pz - cz) * fz > depthC
+        end
+    end
+    local function ring(back)
+        local p1, p2 = Q[4], Q[5]
+        local col = pack(labMix(A2[1], 1, 0.25), labMix(A2[2], 1, 0.25), labMix(A2[3], 1, 0.25), (back and 0.35 or 0.75) * a)
+        for k = 1, G.RSEG do
+            if R.back[k] == back and R.back[k - 1] == back then
+                p1.x, p1.y, p2.x, p2.y = R.sx[k - 1], R.sy[k - 1], R.sx[k], R.sy[k]
+                dl:AddLine(p1, p2, col, rth)
             end
         end
     end
+    if ringOn then ring(true) end
+
+    -- грани: свет сверху со стороны камеры, видны только передние
+    local Lx, Ly, Lz = -fx * 0.6, -fy * 0.6, -fz * 0.6 + 0.8
+    local ll = sqrt(Lx * Lx + Ly * Ly + Lz * Lz); Lx, Ly, Lz = Lx / ll, Ly / ll, Lz / ll
+    local Hx, Hy, Hz = Lx - fx, Ly - fy, Lz - fz
+    local hl = sqrt(Hx * Hx + Hy * Hy + Hz * Hz); Hx, Hy, Hz = Hx / hl, Hy / hl, Hz / hl
+    local edgeCol = pack(labMix(midR, 1, 0.7), labMix(midG, 1, 0.7), labMix(midB, 1, 0.7), 0.40 * a)
+    local q1, q2, q3 = Q[1], Q[2], Q[3]
+    local vis = HH.labVis or {}
+    HH.labVis = vis
+    for fi, f in ipairs(HH.labFaces) do
+        local ia, ib, ic = f[1], f[2], f[3]
+        local ux, uy, uz = W.x[ib] - W.x[ia], W.y[ib] - W.y[ia], W.z[ib] - W.z[ia]
+        local vx, vy, vz = W.x[ic] - W.x[ia], W.y[ic] - W.y[ia], W.z[ic] - W.z[ia]
+        local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+        local gx = (W.x[ia] + W.x[ib] + W.x[ic]) / 3
+        local gy = (W.y[ia] + W.y[ib] + W.y[ic]) / 3
+        local gz = (W.z[ia] + W.z[ib] + W.z[ic]) / 3
+        if nx * (gx - ox) + ny * (gy - oy) + nz * (gz - oz) < 0 then nx, ny, nz = -nx, -ny, -nz end
+        local visible = nx * (gx - cx) + ny * (gy - cy) + nz * (gz - cz) < 0
+        vis[fi] = visible
+        if visible then
+            local nl = sqrt(nx * nx + ny * ny + nz * nz)
+            nx, ny, nz = nx / nl, ny / nl, nz / nl
+            local diff = max(0, nx * Lx + ny * Ly + nz * Lz)
+            local spec = max(0, nx * Hx + ny * Hy + nz * Hz) ^ 24
+            -- верх ближе к accent, низ к accent2, соседние грани чуть отличаются - «огранка»
+            local k0 = f[4] and (0.78 - (f[5] % 2) * 0.12) or (0.18 + (f[5] % 2) * 0.12)
+            local br, bg, bb = labMix(A1[1], A2[1], k0), labMix(A1[2], A2[2], k0), labMix(A1[3], A2[3], k0)
+            local lk = 0.35 + 0.65 * diff
+            local r = labMix(br * 0.40, labMix(br, 1, 0.35), lk)
+            local g = labMix(bg * 0.40, labMix(bg, 1, 0.35), lk)
+            local b = labMix(bb * 0.40, labMix(bb, 1, 0.35), lk)
+            r, g, b = labMix(r, 1, spec * 0.8), labMix(g, 1, spec * 0.8), labMix(b, 1, spec * 0.8)
+            local ax, ay, bx, by, ccx, ccy = W.sx[ia], W.sy[ia], W.sx[ib], W.sy[ib], W.sx[ic], W.sy[ic]
+            -- ImGui ждёт обход по часовой (для сглаживания краёв)
+            if (bx - ax) * (ccy - ay) - (by - ay) * (ccx - ax) < 0 then bx, by, ccx, ccy = ccx, ccy, bx, by end
+            q1.x, q1.y, q2.x, q2.y, q3.x, q3.y = ax, ay, bx, by, ccx, ccy
+            dl:AddTriangleFilled(q1, q2, q3, pack(r, g, b, 0.95 * a))
+        end
+    end
+    -- рёбра только у видимых граней (раньше обводились и задние - получалась «сетка»)
+    for fi, f in ipairs(HH.labFaces) do
+        if vis[fi] then
+            for s = 1, 3 do
+                local i1, i2 = f[s], f[s % 3 + 1]
+                q1.x, q1.y, q2.x, q2.y = W.sx[i1], W.sy[i1], W.sx[i2], W.sy[i2]
+                dl:AddLine(q1, q2, edgeCol, max(1, 0.9 * S))
+            end
+        end
+    end
+
+    if ringOn then
+        ring(false)
+        -- «спутник» на орбите
+        local k = math.floor(((t * 0.35 + e.id * 0.13) % 1) * G.RSEG)
+        local sp = Q[6]
+        sp.x, sp.y = R.sx[k], R.sy[k]
+        if not R.back[k] then
+            dl:AddCircleFilled(sp, rth * 1.8, pack(1, 1, 1, 0.9 * a), 12)
+        end
+    end
+
+    -- мерцающий блик-звёздочка на верхушке
+    local tw = 0.6 + 0.4 * sin(t * 3.1 + e.id * 1.3)
+    local gr = max(3 * S, min(9 * S, hpx * 0.16)) * tw
+    local gx, gy = W.sx[7], W.sy[7]
+    local gc = pack(1, 1, 1, 0.85 * a * tw)
+    local v0, v1, v2, v3 = Q[1], Q[2], Q[3], Q[4]
+    v0.x, v0.y, v1.x, v1.y = gx, gy - gr, gx + gr * 0.22, gy
+    v2.x, v2.y, v3.x, v3.y = gx, gy + gr, gx - gr * 0.22, gy
+    dl:AddQuadFilled(v0, v1, v2, v3, gc)
+    v0.x, v0.y, v1.x, v1.y = gx - gr, gy, gx, gy - gr * 0.22
+    v2.x, v2.y, v3.x, v3.y = gx + gr, gy, gx, gy + gr * 0.22
+    dl:AddQuadFilled(v0, v1, v2, v3, gc)
 end
+end)()
 
 imgui.OnFrame(
     function() return HH.labActive() end,
     function(self)
         self.HideCursor = true
-        if not T.accent then return end
+        if not T.accent or not T.accent2 then return end
         HH.safe(HH.labDraw)
     end
 )
@@ -11832,16 +12223,24 @@ function main()
                 return
             end
         elseif mouseCode then
-            HH.HirotoMouseButtons[mouseCode] = (msgId == 0x20B)
-            if msgId == 0x20B then
-                for _, f in ipairs(HH.features) do
-                    if f.bind and f.enabled[0] and f.mouseKey == mouseCode and not f.mouseDown then
+            -- боковые кнопки мыши обрабатываются только здесь (раньше ещё и опросом isKeyDown - могло сработать дважды)
+            local down = (msgId == 0x20B)
+            HH.HirotoMouseButtons[mouseCode] = down
+            for _, f in ipairs(HH.features) do
+                if f.bind and f.mouseKey == mouseCode then
+                    if down then
+                        if f.enabled[0] and not f.mouseDown and f.id ~= 'fastmap' then f.firePending = true end
                         f.mouseDown = true
-
-                        if f.id ~= 'fastmap' then f.firePending = true end
+                    else
+                        f.mouseDown = false
                     end
                 end
             end
+        end
+        -- окно игры потеряло фокус: отпускание кнопки могло не прийти, сбрасываем состояние
+        if msgId == 0x0008 then
+            HH.HirotoMouseButtons = {}
+            for _, f in ipairs(HH.features) do f.mouseDown = false end
         end
 
         if (msgId == 0x100 or msgId == 0x104) and not HH.HirotoBindCapture
