@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('1.0.18')
+script_version('1.0.19')
 require'lib.moonloader'
 do
 local ffi=require'ffi'
@@ -1017,7 +1017,7 @@ return{theme=1,anim=true,speed=1.0,opacity=0.97,rounding=14,
 custom=false,winter=false,ar=0.55,ag=0.36,ab=0.96,
 particles=true,pcount=60,dim=0.55,
 px=-1,py=-1,welcomed=false,fastgrad=true,autoupdate=true,
-minimal=false,seenN=0,confwarn=true,owncursor=true}
+minimal=false,seenN=0,confwarn=true}
 end
 local ini=inicfg.load({main=defMain(),features={},bindings={}},CFG_FILE)
 ini.main=ini.main or{}
@@ -1057,6 +1057,7 @@ ini.wpline.hideDistance=numW(ini.wpline.hideDistance,5,1000,50.0)
 ini.wpline.groundOffset=numW(ini.wpline.groundOffset,-2,2,0.03)
 ini.wpline.markerRadius=numW(ini.wpline.markerRadius,0.3,6,0.4)
 ini.wpline.markerWidth=numW(ini.wpline.markerWidth,1,6,2)
+HH.mapDef=ini.fastmap and'std'or'color'
 ini.fastmap=ini.fastmap or{offsetX=0,offsetY=0,sizeOffset=0,alpha=230}
 ini.fastmap.offsetX=tonumber(ini.fastmap.offsetX)or 0
 ini.fastmap.offsetY=tonumber(ini.fastmap.offsetY)or 0
@@ -1134,7 +1135,20 @@ ini.reconnect.cmd=ini.reconnect.cmd:gsub('[^%w_]','')
 HH.clamp(ini.wpline,'lineFromH',0,2)
 HH.clamp(ini.wpline,'lineToH',0,3)
 HH.clamp(ini.wpline,'lineWidth',1,6)
-HH.sect('fastmap',{hold=true,gpsLine=true,gpsWidth=3,gpsColor=0xFFFF4B4B,gpsDist=false})
+HH.sect('keysview',{layout=2,custom='',size=1.0,opacity=0.85,theme=true,
+keyColor=0x14121F,actColor=0x8B5CF6,txtColor=0xFFFFFF})
+HH.clamp(ini.keysview,'layout',1,5)
+ini.keysview.layout=math.floor(ini.keysview.layout)
+HH.clamp(ini.keysview,'size',0.6,2)
+HH.clamp(ini.keysview,'opacity',0.2,1)
+HH.sect('keylog',{view=2,limit=10,time=true,mouse=true,bg=true,size=1.0,opacity=0.75,theme=true,
+keyColor=0x14121F,actColor=0x8B5CF6,txtColor=0xFFFFFF})
+ini.keylog.view=ini.keylog.view==1 and 1 or 2
+HH.clamp(ini.keylog,'limit',3,20)
+ini.keylog.limit=math.floor(ini.keylog.limit)
+HH.clamp(ini.keylog,'size',0.6,2)
+HH.clamp(ini.keylog,'opacity',0.2,1)
+HH.sect('fastmap',{map=HH.mapDef,playerNew=false,cpNew=false,hold=true,gpsLine=true,gpsWidth=3,gpsColor=0xFFFF4B4B,gpsDist=false})
 ini.fastmap.gpsShadow,ini.fastmap.gpsCp=nil,nil
 HH.clamp(ini.fastmap,'gpsWidth',1,8)
 HH.msDef={
@@ -1291,7 +1305,7 @@ m.autoupdate=bool(m.autoupdate,true)
 m.minimal=bool(m.minimal,false)
 m.seenN=tonumber(m.seenN)or 0
 m.confwarn=bool(m.confwarn,true)
-m.owncursor=bool(m.owncursor,true)
+m.owncursor=nil
 end
 save()
 local show,fade,openT=false,0,0
@@ -1523,18 +1537,16 @@ end
 local function popText()
 imgui.PopStyleColor();depth.col=depth.col-1
 end
-function HH.cursorFrame()
-imgui.GetIO().MouseDrawCursor=ini.main.owncursor and(show or HH.mapEdit==true)
+function HH.plainCursor()
+if imgui.SetMouseCursor and imgui.MouseCursor then imgui.SetMouseCursor(imgui.MouseCursor.Arrow)end
 end
 function HH.overlay(cond,draw)
-local sub=imgui.OnFrame(cond,HH.cursorFrame,draw)
+local sub=imgui.OnFrame(cond,draw)
 sub.HideCursor=true
 return sub
 end
-local HAND=imgui.MouseCursor and imgui.MouseCursor.Hand
 local function hoverFx(tip)
 if imgui.IsItemHovered()then
-if HAND and imgui.SetMouseCursor then imgui.SetMouseCursor(HAND)end
 if tip then tipRequest=tip end
 end
 end
@@ -2422,13 +2434,15 @@ end
 end
 local fastMap={
 mapTexture=nil,cursorTexture=nil,markerTexture=nil,
-loaded=false,warned=false,render=false,
+mapFile=nil,loaded=false,warned=nil,render=false,
 dragging=false,dragX=0,dragY=0,startX=0,startY=0,
 }
 local function mapArgb(a,r,g,b)
 return bit.bor(b,bit.lshift(g,8),bit.lshift(r,16),bit.lshift(a,24))
 end
 HH.HirotoEmbeddedMapAssets={
+['player2.png']={size=2183,data=[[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]]},
+['checkpoint2.png']={size=1051,data=[[iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAD4klEQVRo3t1azU9TQRDvtpRWwa+zMfJx04g3bsZwISRE0UsLEbjIHwDnagJHy6H9GxT/FDyASYkmkhRMvKjBCw1wkbavziYzyWSy+94++p6v7eGX17y3O1+7Mzs701Tn0ZNUPyNqggqQBmQAQwIZ/KZ6TQGFwmVCzKHxKkkF0gahtaXHAU8BRcAaoojvJgBZgzLp/6mAEoLfQQHfA+qAv4COBZeAI8AHwCLO5YqouBXglroPKAN+GgRtA1qAJqKF7+Q4PXcbMGbhEakCZPVhwBvAKROEhNVCeog2gyfetxA0vwF4C8gJXpEpMITPKcAeY9xEocjqTSGYBFe0g3Ob7Ps+4LHg2bUCROgl4MwieMuw13/jfj/C35cGZUyKnCMvJyVchV8VjE2/vwOqgGcYbUZZuBzFd/pbBXDsQG/VRQmXPf+CWZpbjFbgC2AZcD2EP+mxr3CupMf5LAT5RFC0eQi4EES5EpvM8VKGE5eDn9A0Poc0PEGb+F2gDNbo5BfndbQ5EEtLDHQEmhOCq5BnCVdkjkW1tuBZQ1mM54Tf1ikxh+2wcKhD3jSOyXaZDih2Mk8jbY8pQbxLtq1k2jqa6F2MBjyGU9SYZcJHlZQRrVkW1fi5cY4yKbmVbFFnW1iAlnMzpPAqxAoRzS3Bk2Qom6KSZKaftwB/hAX08xsyCcpZlMEnlIOfkO9pHoeCt4cy3RSypkzWLwgL0HPJIS7LSHEDkXLMdYj2kkWGgpTB5Lwf2clIzvQDQ57fliDB8oB1wC6ewBqfABv4zU8Jop9DnjxF0TLtSGeW2yfLTsk223+VAOuTQPcwn7HlQp9xjJ8SxKPCfIAMecx8RXEFiNgEy1k8tnTzPiciRYZrGLM7eCeQmSndEw5wrO16ST42z7aPx3KscS6z3D4zIubTpDEfq5HFNpjwthWgb+s+K0o8xoUxaRVmuMxSiEVDpvgLMCK93xC99i2ZqSkD3XOgN4K8Zca7yGWWCqwZ9l2drZCyMNOR5oRZy6YAfTth0clGM4OpuPTHtX5X4LWfAn27haJw4vUknTiOMNqyhNFaHGG0Fw+yapiDjFt3J4ZUYjfuVGIgkrmgdPqw19NplwvNVi9faAbiStkrl3rvqpd6WVapWcoqjRjKKo2oyiphC1v5LgpbeYfC1oOwhS25lRYCSotfr1haXI6ztCij0kqI4u5zwKShuDuJxd0qjg2it9JtcTep8vpZlOX1JBocU1E3OEwtppJDi8nzaTFJRU+xbTUcV4vJ1uR7F0GTr4y0Ym/y2dqstzHJcm2z1rHNWkyizRqm0V1gje5CLzW6B+avBgPzZ49E8Q8Lx217wLHBjAAAAABJRU5ErkJggg==]]},
 ['cursor.png']={size=1154,data=[[iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAE3RFWHRTb2Z0d2FyZQBSZW5kZXJXYXJlzv4SIwAABCpJREFUeJzlW79LHEEU/pQQ1q1mm/wBlyYpIhGr2OaEYKFGOZAjegaDfbAwf4Ki/0DgWAhIiotwhwQsNK1pjMGQQgL6B1yxisUKVzgp1vPX7Zudndnd2Ts/eHgw7rv33n4735uZPcAshgEUTQbwyOSXA1gE4ADYNRyHETgA+JUVTAXRb+qLEdz9sM8PBh5uGOAhYMSDQQk3ybftQbFgH50FODYaUYYYRmfybTMqiVmhBroAOwbjygQF0MkbkcSsZVBmoltOPQqDuC19lPWsJC4iOvm29SQLwqSPsp6TxCLkk29byUikKUEkfT0viULpsyzrjt0bH047uCxkkJQ+t+rCrbpK13YLHAikz2t63D/3RQzgSFkS02ZACUQCE+MToZ9D0NUsIKWv9rXGeYtfm4ABXSuJpPSVpkt3kuctzsszZaoAqUpimo8ASd3SdGc+U2+nRL66rjMs9Pf3k9J3/+7ffgyoa5CSJKbFgMXLy8vQgbXVNfKi9dV1kc+uYYHDGCOl7+jvEckA3uJR3WFXrBLJVd/YmzFh8rzF+cT4hKgAK0YyioljEAmc/DuJLIDX9EQF8IxkFAOxpC/M/HOfb3zZEBUh143RDmLO/GEF8M99UQH2kww4SRUogNjWDtP9KExNkn2B8RNlCp8h2fbKMCCCBTUjGQpArvoYY9LJ37fnz56LimDsRDkMyyACrW/WlQuw/X07dUnsS8IJAukLvSO8xbUc9z0mQzwF8PTqrzKSmARLIJJf+rik7VzQOjvIycYpKX1e01Om/+1JkfKPBCRRlwGkJEXs8sRCniWRlD6v6SXGgDQlUYcBDvLRlpJzkAx0ChCavGVZKM+U4TAHDtNfvQ5YAxiwBlCZq4AxFisWGejIYKj0WZaFi/MLDbc0nCcOzs7OwoaUJVGVASTtBBOWNgQTq7IkqhaA3J6K2NzUwuT4pGg4sy0z8iWnwReD2rN+lA29HBIpQmxJVGEAWenZd7MK7uJh4f2CaDg2C1QK0BUbk7JQKQA50x7+OdQIRQ4Hvw9Ew1oLI1mQS1/btlOfA2zbFs0BmTwC36gB3/fR2GoouJRDY6sB3/dF/0LGRkG1ESLX/4wxnDbTYaKgEQKAEwTNUCyo9gHCSs9/mFd0q+Uz9t3XgfDNDwDcrbqJrAa9psfdqit67tsHJpmr00pEUNytutoFkEg+sf3BuIhkAQBemasoJ1+Zq8gkb/TV2rBffnRsizPGYu0O1zfr19dF+YfmvmASu8IrkNRf27Yx8moExddFjBZH74zt7O5g98cu9n7uRUndbawC+BQr2pSg8iaoruXqdMhBtkWoIadrkkhlSMBy/5JECXI/jIhrHnJyECIDB8GdSqIQ3pWvXFI+Cu1CkK/NCOwYGSSe1OGoDAoIKDyMIKkCbpI7RbCYOQXwC0Fff5JFUP8Bvo2Mtw/edVIAAAAASUVORK5CYII=]]},
 ['marker.png']={size=1129,data=[[iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAE3RFWHRTb2Z0d2FyZQBSZW5kZXJXYXJlzv4SIwAABBFJREFUeJztmrFv4zYUhz/R1kGFl7uik9EpuP4FboEMGeXhgK4eO+puytAtnYqbrp095fwfnNcCHewxQAsk3jJnKjQdLl2CpGVCdRDVKE5sU7QYqo0+QIABP5GPP5HUe48KsizjKSN8O+CbVgDfDvimFcC3A75pBfDtgG9aAXw74JuuiVEQBHX2GZeuAXAOnAHz0lULJlFuYGSkBUjD0NqZvpQvgENglIiHJ95EKYAp8CYNw/Mt+gIaJEBfyh1glgix8zIK2BUBX/11d1adRhm/yYw//s6YKHUGDNMwPLPsD2iIAOXBD3uCvav1y+koyphdqK1EqCLAY2yCh6aDB9i7Chj2BIkQO+RLxilOBehLGSdCxIDR4AsK20SIuC9l7Ma7HNczYATwttOpfGPpnlGN/tzDtQCDhrSxEtcC7NTQxn9agFrQMYQTGi3A826tEeiDNFqAx+DJC2CUDK2iL+WA/DU1AF7gbsP6VER3mjN9LYBpGoYL24atQ+G+lB+A0X737iS6Uvfvt4kDAMaB4uP1Xf+ipTk7vlaQZ5BvirDZaS6gn/phIsQA4Nue4JsKUV7BUZT3W0zBXYs2jqOMXy5yxcu5gzMByN/rHxIhBqax/TI/3tz8+1unvxTp8auesBJiOYEiXx5OBJglQsTbDr4Y+DKJEHzRDdjPqu/NJRHm5CLUng3GQPwyCpwMvvjv43XG71H188q9q4Dn3QCdfBnnD1UEGCVCsCvsg5N1gy/b/Hqx2e4hvr+dOU4EiIF7lRwTjiyeqM0sKGH8Oq4igHVio9emsX0V2xUY+2oqgLNkxCFGPpsKUJSurdAlLmP7KrYrONfXRqr0ZC2AzVvDJh4oYRwaVxFgCjB9Zr8+TZ5sIgSvenYzoOTb1PSeKj29nyi1OL20253fdjpEYr0IRSBk+/RPLzMmSi2A96b3VI0E40SIGeTruimhcLndiVJD9PGaq2QoJg+JAftMr45kqGhndpsQDdMwnDs/GdKnPYdFzX8dkYAfgvrS4YfQ0/4gDcO59g8wE8CqIKLz7mFfytfcLYjcI0GA3fi5Zm1QdM5tQcR4zS+zVUVId7yy876Un6gniPp8m9PidTz5mmArgG8H1vGnwQa4LY0W4DFwLYB1/lBuw9UGCO4FsK7X19zGSlwLMI8EvMtuNlsu8S67Kc4AjBMbG5wKkIbhdIyaA5xUKHEda9sxap6GoVMBtgqEDDkYo064BD4TfL0h5j+OMuaXijEK4GfXzj3OZ3KZHAAn+wi+fBbwnVzxnWAnj/314IdpEFp9NNmoz+RKTg2AnzYlUPpg42CbA0+XR2N18Jrbz2SL6u2idFknNss0VYAyRaLk5D1fmwD/Z9pQ2LcDvmkF8O2Ab1oBfDvgm1YA3w745h+mPtZEAFEDzAAAAABJRU5ErkJggg==]]},
 }
@@ -2478,6 +2492,16 @@ HH.ASSET_URL='https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/asset
 HH.ASSETS={
 ['map.png']={dir='\\map',size=701708,
 sha='e7046351da5b00e673f9ecf784b330f5b9029795828de6e8327fa576ab105d6d'},
+['map_color.png']={dir='\\map',size=889230,
+sha='4a24d2eeccffd518df580dfb1585d573d388a122e6f25e2eac0cb2aac4fe9121'},
+['map_dark.png']={dir='\\map',size=425919,
+sha='f6286d7379eeb2e0d54851d902115b38eb0556ffd2aa7b7c1c7cc09b08ef8734'},
+['map_light.png']={dir='\\map',size=463387,
+sha='b20d6c84c8c1b784ca3e0a48bfaa1b3ef128038cd86e297625d6962eddf2ade2'},
+['map_gray.png']={dir='\\map',size=850884,
+sha='240c6d0daba0b01330df4897976ca749f174a56f09db4683d21282d3294fb1e4'},
+['maps_preview.png']={dir='\\map',size=146400,
+sha='b31ec37a9b5fdc21f464d01fb821717690c09c90c6027f813dfe02a4ff450d9d'},
 ['QuickEnterByDarkP1xel.asi']={dir='\\config',size=36352,
 sha='b4ab6180dcac0187f594024d1ec1604ee18a54ab09348f1a219d0b62244ce47b'},
 ['samp-cursor-patch.asi']={dir='\\config',size=22528,
@@ -2590,6 +2614,17 @@ end
 end
 end
 end
+HH.MAPS={
+{id='color',name='Стандартная',file='map_color.png',pic=1},
+{id='std',name='Полупрозрачная',file='map.png',pic=0},
+{id='dark',name='Бордовая',file='map_dark.png',pic=2},
+{id='light',name='Серая №1',file='map_light.png',pic=3},
+{id='gray',name='Серая №2',file='map_gray.png',pic=4},
+}
+function HH.mapSel()
+for _,m in ipairs(HH.MAPS)do if m.id==ini.fastmap.map then return m end end
+return HH.MAPS[1]
+end
 function HH.HirotoEnsureEmbeddedMapAssets()
 local dir=getWorkingDirectory()..'\\map'
 if not doesDirectoryExist(dir)then createDirectory(dir)end
@@ -2597,30 +2632,37 @@ for name,asset in pairs(HH.HirotoEmbeddedMapAssets)do
 HH.HirotoWriteBase64File(dir..'\\'..name,asset.data,asset.size)
 end
 end
-local function fastMapLoadTextures()
-if fastMap.loaded then return end
-local st=HH.assetGet('map.png')
-if st=='fail'then
-if not fastMap.warned then
-fastMap.warned=true
-HH.toast('Карта не скачалась','Проверьте интернет. Фаст-мап работает без картинки, скрипт попробует ещё раз через минуту.','warn')
-end
-if os.clock()-HH.ASSETS['map.png'].failAt>60 then HH.assetRetry('map.png')end
-end
-if st~='ok'then return end
-HH.HirotoEnsureEmbeddedMapAssets()
-fastMap.loaded=true
-local dir=getWorkingDirectory()..'\\map\\'
-local function load(name)
-local path=dir..name
+local function fastMapLoad(name)
+local path=getWorkingDirectory()..'\\map\\'..name
 if not doesFileExist(path)then return nil end
 local ok,texture=pcall(renderLoadTextureFromFile,path)
 return ok and texture or nil
 end
-fastMap.mapTexture=load('map.png')
-fastMap.cursorTexture=load('cursor.png')
-fastMap.markerTexture=load('marker.png')
-if not fastMap.mapTexture then msg('Не удалось открыть moonloader/map/map.png.')end
+local function fastMapLoadTextures()
+if not fastMap.loaded then
+fastMap.loaded=true
+HH.HirotoEnsureEmbeddedMapAssets()
+fastMap.cursorTexture=fastMapLoad('cursor.png')
+fastMap.markerTexture=fastMapLoad('marker.png')
+fastMap.player2=fastMapLoad('player2.png')
+fastMap.checkpoint2=fastMapLoad('checkpoint2.png')
+end
+if HH.mapEdit then HH.mapPrevState=HH.assetGet('maps_preview.png')end
+local want=HH.mapSel().file
+if fastMap.mapFile==want then return end
+local st=HH.assetGet(want)
+if st=='fail'then
+if fastMap.warned~=want then
+fastMap.warned=want
+HH.toast('Карта не скачалась','Проверьте интернет. Скрипт попробует ещё раз через минуту.','error')
+end
+if os.clock()-HH.ASSETS[want].failAt>60 then HH.assetRetry(want)end
+end
+if st~='ok'then return end
+local old=fastMap.mapTexture
+fastMap.mapFile,fastMap.mapTexture=want,fastMapLoad(want)
+if old and renderReleaseTexture then pcall(renderReleaseTexture,old)end
+if not fastMap.mapTexture then msg('Не удалось открыть moonloader/map/'..want)end
 end
 local function fastMapKeyDown(f)
 if not f then return false end
@@ -2678,24 +2720,6 @@ local now=os.clock()
 if not c.memAt or now-c.memAt>0.5 then c.memAt,c.mem=now,HH.cpMemory()end
 return c.mem
 end
-local function fastMapDrag()
-if isKeyDown(VK_RBUTTON)then
-local mx,my=getCursorPos()
-if not fastMap.dragging then
-sampSetCursorMode(1,false)
-fastMap.dragging=true
-fastMap.dragX,fastMap.dragY=mx,my
-fastMap.startX,fastMap.startY=ini.fastmap.offsetX,ini.fastmap.offsetY
-else
-ini.fastmap.offsetX=fastMap.startX+(mx-fastMap.dragX)
-ini.fastmap.offsetY=fastMap.startY+(my-fastMap.dragY)
-end
-elseif fastMap.dragging then
-fastMap.dragging=false
-sampSetCursorMode(0,false)
-dirty=true
-end
-end
 local function fastMapEditDrag()
 local mx,my=getCursorPos()
 if isKeyDown(0x01)then
@@ -2727,7 +2751,12 @@ end
 function HH.mapGpsLine(sx,sy,px,py,gx,gy)
 local c=ini.fastmap
 local x,y=fastMapCoord(gx,gy)
-renderDrawLine(sx,sy,x,y,c.gpsWidth,c.gpsColor)
+local from,to=c.playerNew and 10 or 0,c.cpNew and 10 or 0
+local len2d=math.sqrt((x-sx)^2+(y-sy)^2)
+if len2d>from+to then
+local ux,uy=(x-sx)/len2d,(y-sy)/len2d
+renderDrawLine(sx+ux*from,sy+uy*from,x-ux*to,y-uy*to,c.gpsWidth,c.gpsColor)
+end
 if not c.gpsDist then return end
 local font=HH.getFont('mapdist','Arial',10,13)
 if not font then return end
@@ -2754,9 +2783,11 @@ local sx,sy=fastMapCoord(px,py)
 local cp=HH.cpGet()
 if HH.mapEdit and not cp then cp={px>0 and px-1700 or px+1700,py>0 and py-1200 or py+1200}end
 if cp and ini.fastmap.gpsLine then HH.mapGpsLine(sx,sy,px,py,cp[1],cp[2])end
-if fastMap.cursorTexture then
-renderDrawTexture(fastMap.cursorTexture,sx-7.5,sy-7.5,15,15,
-getCharHeading(PLAYER_PED)-getCharHeading(PLAYER_PED)-360-getCharHeading(PLAYER_PED),0xFFFFFFFF)
+local heading=-360-getCharHeading(PLAYER_PED)
+if ini.fastmap.playerNew and fastMap.player2 then
+renderDrawTexture(fastMap.player2,sx-12,sy-12,24,24,heading,0xFFFFFFFF)
+elseif fastMap.cursorTexture then
+renderDrawTexture(fastMap.cursorTexture,sx-7.5,sy-7.5,15,15,heading,0xFFFFFFFF)
 else
 renderDrawBox(sx-6,sy-6,12,12,0xFFFFFFFF)
 end
@@ -2790,13 +2821,16 @@ end
 end
 if cp then
 local x,y=fastMapCoord(cp[1],cp[2])
+if ini.fastmap.cpNew and fastMap.checkpoint2 then
+renderDrawTexture(fastMap.checkpoint2,x-12,y-12,24,24,0,0xFFFFFFFF)
+else
 renderDrawBox(x-6,y-6,12,12,0xFF000000)
 renderDrawBox(x-5,y-5,10,10,mapArgb(255,250,60,60))
 end
 end
+end
 function HH.fastMapStop()
-fastMap.render=false
-if fastMap.dragging then fastMap.dragging=false;pcall(sampSetCursorMode,0,false)end
+fastMap.render,fastMap.dragging=false,false
 end
 local function fastMapUpdate()
 local f=HH.featById.fastmap
@@ -2808,6 +2842,7 @@ fastMapEditDrag()
 if not imgui.GetIO().WantCaptureMouse then fastMapWheel()end
 fastMap.prevDown=fastMapKeyDown(f)
 else
+fastMap.dragging=false
 local down=fastMapKeyDown(f)
 if not sampIsCursorActive()then
 if ini.fastmap.hold then
@@ -2817,8 +2852,6 @@ fastMap.render=not fastMap.render
 end
 end
 fastMap.prevDown=down
-if fastMap.render and not sampIsCursorActive()then fastMapWheel()end
-if fastMap.render then fastMapDrag()end
 end
 fastMapRender()
 end
@@ -5345,12 +5378,15 @@ local otherFeatures={
 {'servertime','CTime','Показывает серверное время на экране.'},
 {'propertyinfo','Property Info','После покупки разрешения показывает ID дома или бизнеса всплывающим окном.'},
 {'shortcmds','Сокращение команд','Короткие команды: /fh ID - поиск дома (/findihouse), /fbiz ID - поиск бизнеса (/findibiz).'},
+{'keysview','Экранная клавиатура','Показывает на экране клавиатуру с подсветкой нажатий. Удобно для записи видео.'},
+{'keylogger','KeyLogger','Показывает на экране список последних нажатых клавиш и время между нажатиями.'},
 {'vehiclehp','VehicleHP','Показывает над транспортом, в котором вы сидите, его HP, скорость и состояние дверей.'},
 }
 for _,item in ipairs(otherFeatures)do
 local update=nil
 if item[1]=='pluschat'then update=function()HH.tickPlusChat()end end
 if item[1]=='servertime'then update=function()HH.tickCTime()end end
+if item[1]=='keylogger'then update=function()HH.KV.classic()end end
 if item[1]=='vehiclehp'then update=function()HH.tickVehicleHP()end end
 registerFeature{id=item[1],group='Прочее',name=item[2],desc=item[3],
 bind=item[1]=='captrain',update=update}
@@ -7385,12 +7421,6 @@ if Slider('Затемнение фона','dim',ui.dim,0.0,0.9,'%.2f',iw)then
 ini.main.dim=ui.dim[0];dirty=true
 end
 end)
-Card('set_cur',w,0,function(iw,p)
-pushFont(fonts.h);imgui.Text('Свой курсор в меню');popFont(fonts.h)
-Dim('Курсор рисует само меню, поэтому он не мигает из-за других скриптов. Выключи, если курсор двоится',iw-tgW()-D(12))
-local ptr=HH.ptr('bool','owncursor',ini.main.owncursor)
-if ToggleTR(p,w,'owncursor',ptr)then ini.main.owncursor=ptr[0];dirty=true end
-end,ini.main.owncursor)
 Card('set_win',w,0,function(iw)
 pushFont(fonts.h);imgui.Text('Окно');popFont(fonts.h)
 imgui.Dummy(V2(1,D(2)))
@@ -8016,6 +8046,8 @@ HH.confRules={
 {pat={'famcar'},fids={'delfamcarname'},what='DelFamCarName'},
 {pat={'ctime','servertime'},fids={'servertime'},what='CTime (серверное время)'},
 {pat={'vehiclehp','vehhp','carhp'},fids={'vehiclehp'},what='VehicleHP'},
+{pat={'keyboard3','keyboard & mouse'},fids={'keysview'},what='экранная клавиатура'},
+{pat={'keylogger'},fids={'keylogger'},what='KeyLogger'},
 {pat={'pluschat'},fids={'pluschat'},what='плюс-чат'},
 {pat={'quickenter'},fids={'quickenter'},what='QuickEnter'},
 {pat={'battlepass'},fids={'antibattlepass'},what='анти баттл-пас'},
@@ -9150,13 +9182,16 @@ HH.sliderF('Высота у метки, м##wlt',w,'lineToH',0.0,3.0,'%.2f')
 HH.colARGB('Цвет линии##wlc',w,'lineColor')
 end)
 HH.note('Высота у персонажа: 0 - ноги, 1 - пояс, 1.7 - голова.')
-end,
-function(w)
-HH.chk('Кружок в начале линии, у персонажа',w,'dotStart')
-HH.chk('Кружок в конце линии, у метки',w,'dotEnd')
+HH.gap(4)
+HH.head('Кружочки на концах линии')
+HH.cols2(function()
+HH.chk('В начале, у персонажа',w,'dotStart')
 HH.sliderI('Размер кружочков, пикс.##wdp',w,'dotPx',4,30)
-HH.chk('Свой цвет (иначе как у линии)',w,'dotOwn')
+end,function()
+HH.chk('В конце, у метки',w,'dotEnd')
+HH.chk('Свой цвет',w,'dotOwn')
 if w.dotOwn then HH.colARGB('Цвет кружочков##wdc',w,'dotColor')end
+end)
 if not w.lineOn then HH.note('Линия выключена, поэтому кружочков не видно.')end
 end,
 function(w)
@@ -9195,9 +9230,10 @@ HH.note('Нажмите клавишу или боковую кнопку мыш
 end
 HH.gap(4)
 local cw=HH.cw()
-HH.wpPage=HH.segTabs({'Метка','Линия','Кружочки','Поведение'},HH.wpPage,cw,'wppg')
+HH.wpPage=HH.segTabs({'Метка','Линия','Поведение'},HH.wpPage,cw,'wppg')
 HH.gap(2)
-imgui.BeginChild('##wpbody',V2(cw,D(252)),false)
+local bodyH=clamp(imgui.GetIO().DisplaySize.y-D(530),D(170),D(378))
+imgui.BeginChild('##wpbody',V2(cw,bodyH),false)
 HH.curW=cw-D(14)
 local ok,err=pcall(HH.wpPages[HH.wpPage],w)
 HH.curW=cw
@@ -9397,6 +9433,97 @@ function HH.setBind(f,code)
 HH.HirotoBindCapture=f
 HH.HirotoSetUnifiedBinding(code)
 end
+function HH.mapTiles(m)
+if HH.mapPrev==nil and HH.mapPrevState=='ok'then
+local ok,tex=pcall(imgui.CreateTextureFromFile,HH.assetPath('maps_preview.png'))
+HH.mapPrev=ok and tex or false
+end
+local cw,gp,cols=HH.cw(),D(10),3
+local w=math.floor((cw-gp*(cols-1))/cols)
+local ih,h=math.floor(w/2),math.floor(w/2)+D(26)
+local p0,dl=imgui.GetCursorScreenPos(),imgui.GetWindowDrawList()
+local cur=HH.mapSel()
+for i,it in ipairs(HH.MAPS)do
+local x=p0.x+((i-1)%cols)*(w+gp)
+local y=p0.y+math.floor((i-1)/cols)*(h+gp)
+imgui.SetCursorScreenPos(V2(x,y))
+if imgui.InvisibleButton('##mapt'..i,V2(w,h))and cur~=it then
+m.map,cur,dirty=it.id,it,true
+HH.assetRetry(it.file)
+end
+hoverFx()
+local sel=animate('mapts'..i,cur==it and 1 or 0,12)
+local hv=animate('mapth'..i,imgui.IsItemHovered()and 1 or 0,12)
+local a,b=V2(x,y),V2(x+w,y+h)
+dl:AddRectFilled(a,b,u32(lerpColor(T.card,T.accent,0.08+0.12*hv+0.2*sel)),rad())
+if HH.mapPrev then
+dl:AddImageRounded(HH.mapPrev,a,V2(b.x,y+ih),V2(0,it.pic/8),V2(1,(it.pic+1)/8),
+u32(WHITE,0.75+0.25*math.max(hv,sel)),rad(),3)
+end
+dl:AddRect(a,b,u32(lerpColor(T.accent,T.accent2,0.5),0.2+0.3*hv+0.5*sel),rad(),RC_ALL,1+sel)
+local st=cur==it and HH.ASSETS[it.file].state
+local label=st=='wait'and'Скачивается'or st=='fail'and'Не скачалась'or it.name
+local ts=imgui.CalcTextSize(label)
+dl:AddText(V2(x+(w-ts.x)/2,y+ih+(h-ih-ts.y)/2),u32(cur==it and T.text or T.dim),label)
+end
+imgui.SetCursorScreenPos(p0)
+local rows=math.ceil(#HH.MAPS/cols)
+imgui.Dummy(V2(cw,rows*h+(rows-1)*gp))
+end
+HH.mapIcons={
+playerNew={
+[false]=function(dl,x,y,k)
+local bk,wh=u32({0,0,0}),u32(WHITE)
+dl:AddCircleFilled(V2(x,y+k*0.3),k*0.62,bk,24)
+dl:AddTriangleFilled(V2(x-k*0.56,y+k*0.05),V2(x,y-k),V2(x+k*0.56,y+k*0.05),bk)
+dl:AddCircleFilled(V2(x,y+k*0.3),k*0.42,wh,24)
+dl:AddTriangleFilled(V2(x-k*0.38,y+k*0.12),V2(x,y-k*0.66),V2(x+k*0.38,y+k*0.12),wh)
+end,
+[true]=function(dl,x,y,k)
+local p={V2(x,y-k*0.8),V2(x+k*0.6,y+k*0.7),V2(x,y+k*0.36),V2(x-k*0.6,y+k*0.7)}
+for pass=1,2 do
+local col,w=u32(pass==1 and{0,0,0}or WHITE),k*(pass==1 and 0.36 or 0.17)
+for i=1,4 do
+dl:AddLine(p[i],p[i%4+1],col,w)
+dl:AddCircleFilled(p[i],w/2,col,12)
+end
+end
+end,
+},
+cpNew={
+[false]=function(dl,x,y,k)
+dl:AddRectFilled(V2(x-k*0.6,y-k*0.6),V2(x+k*0.6,y+k*0.6),u32({0,0,0}))
+dl:AddRectFilled(V2(x-k*0.5,y-k*0.5),V2(x+k*0.5,y+k*0.5),u32({0.98,0.24,0.24}))
+end,
+[true]=function(dl,x,y,k)
+local col=u32({1,0.18,0.24})
+dl:AddCircle(V2(x,y),k*0.74,col,40,k*0.22)
+dl:AddCircleFilled(V2(x,y),k*0.25,col,20)
+end,
+},
+}
+function HH.mapIconRow(m,key)
+local gp,h=D(10),D(86)
+local w=math.floor((HH.cw()-gp)/2)
+local p0,dl=imgui.GetCursorScreenPos(),imgui.GetWindowDrawList()
+for i,new in ipairs({false,true})do
+local x=p0.x+(i-1)*(w+gp)
+imgui.SetCursorScreenPos(V2(x,p0.y))
+if imgui.InvisibleButton('##mapi'..key..i,V2(w,h))and m[key]~=new then m[key],dirty=new,true end
+hoverFx()
+local sel=animate('mapis'..key..i,m[key]==new and 1 or 0,12)
+local hv=animate('mapih'..key..i,imgui.IsItemHovered()and 1 or 0,12)
+local a,b=V2(x,p0.y),V2(x+w,p0.y+h)
+dl:AddRectFilled(a,b,u32(lerpColor(T.card,T.accent,0.08+0.12*hv+0.2*sel)),rad())
+dl:AddRect(a,b,u32(lerpColor(T.accent,T.accent2,0.5),0.2+0.3*hv+0.5*sel),rad(),RC_ALL,1+sel)
+HH.mapIcons[key][new](dl,x+w/2,p0.y+D(34),D(20))
+local label=new and'Обновлённый'or'Обычный'
+local ts=imgui.CalcTextSize(label)
+dl:AddText(V2(x+(w-ts.x)/2,b.y-ts.y-D(8)),u32(m[key]==new and T.text or T.dim),label)
+end
+imgui.SetCursorScreenPos(p0)
+imgui.Dummy(V2(HH.cw(),h))
+end
 function HH.mapEditorBody(f,m)
 local MW=D(440)
 if HH.winHeader('Настройки карты','Вид, линия до чекпоинта и клавиша фаст-мапа. Карта видна, пока открыто это окно.',MW,'mapx')then
@@ -9404,14 +9531,23 @@ HH.closeMapEditor()
 return
 end
 HH.box('mapbox',MW,function()
-HH.mapPage=HH.segTabs({'Карта','Линия','Клавиша'},HH.mapPage or 1,HH.cw(),'mappg')
+HH.mapPage=HH.segTabs({'Карта','Значки','Линия','Клавиша'},HH.mapPage or 1,HH.cw(),'mappg')
 HH.gap(2)
 if HH.mapPage==1 then
+HH.mapTiles(m)
+HH.gap(4)
 HH.inputI('Размер карты##msize',m,'sizeOffset',-4000,4000,nil,10)
 HH.sliderI('Прозрачность##malpha',m,'alpha',0,255)
 HH.note(string.format('Смещение: X=%d  Y=%d',math.floor(m.offsetX),math.floor(m.offsetY)))
-HH.note('Перетаскивание карты - зажать ЛКМ и потянуть, колесо мыши - изменение размера. В игре карту можно двигать ПКМ.')
+HH.note('Перетаскивание карты - зажать ЛКМ и потянуть, колесо мыши - изменение размера. Размер и место меняются только здесь, в игре карта закреплена.')
 elseif HH.mapPage==2 then
+HH.head('Значок игрока')
+HH.mapIconRow(m,'playerNew')
+HH.gap(4)
+HH.head('Чекпоинт')
+HH.mapIconRow(m,'cpNew')
+HH.note('Пока чекпоинта нет, на карте показан пример.')
+elseif HH.mapPage==3 then
 HH.chk('Линия от меня до чекпоинта',m,'gpsLine')
 if m.gpsLine then
 HH.cols2(function()
@@ -9478,6 +9614,580 @@ end
 HH.winDrag('mapedit')
 imgui.End()
 end
+HH.KV={hit={},lvl={},cache={},log={}}
+function HH.KV.setup()
+local KV=HH.KV
+KV.names={'Полная','Без нумпада','Капча','Нумпад','Своя'}
+local CUSTOM=5
+local function letters(s)
+local t={}
+for ch in s:gmatch('.')do t[#t+1]={ch,ch:byte()}end
+return t
+end
+local function row(...)
+local t={}
+for _,part in ipairs({...})do
+if type(part)=='table'and type(part[1])=='table'then
+for _,k in ipairs(part)do t[#t+1]=k end
+else
+t[#t+1]=part
+end
+end
+return t
+end
+local function fkeys(a,b)
+local t={}
+for i=a,b do t[#t+1]={'F'..i,0x6F+i}end
+return t
+end
+local TILDE,TAB,CAPS={'`',0xC0},{'Tab',0x09,1.5},{'Caps',0x14,1.75}
+local main={x=0,y=0,rows={
+row({'Esc',0x1B},1,fkeys(1,4),0.5,fkeys(5,8),0.5,fkeys(9,12)),
+row(TILDE,letters('1234567890'),{'-',0xBD},{'=',0xBB},{'Back',0x08,2}),
+row(TAB,letters('QWERTYUIOP'),{'[',0xDB},{']',0xDD},{'\\',0xDC,1.5}),
+row(CAPS,letters('ASDFGHJKL'),{';',0xBA},{"'",0xDE},{'Enter',0x0D,2.25,ext=false}),
+row({'Shift',0xA0,2.25},letters('ZXCVBNM'),{',',0xBC},{'.',0xBE},{'/',0xBF},{'Shift',0xA1,2.75}),
+row({'Ctrl',0xA2,1.25},{'Win',0x5B,1.25},{'Alt',0xA4,1.25},{'',0x20,6.25},
+{'Alt',0xA5,1.25},{'Win',0x5C,1.25},{'Menu',0x5D,1.25},{'Ctrl',0xA3,1.25}),
+}}
+local nav={x=15.25,y=0,rows={
+row({'Prt',0x2C},{'Scr',0x91},{'Pau',0x13}),
+row({'Ins',0x2D},{'Home',0x24},{'PgUp',0x21}),
+row({'Del',0x2E},{'End',0x23},{'PgDn',0x22}),
+{},
+row(1,{'up',0x26,arrow=0}),
+row({'left',0x25,arrow=3},{'down',0x28,arrow=2},{'right',0x27,arrow=1}),
+}}
+local function pad(x,y)
+return{x=x,y=y,rows={
+row({'Num',0x90},{'/',0x6F},{'*',0x6A},{'-',0x6D}),
+row({'7',0x67},{'8',0x68},{'9',0x69},{'+',0x6B,1,2}),
+row({'4',0x64},{'5',0x65},{'6',0x66}),
+row({'1',0x61},{'2',0x62},{'3',0x63},{'Ent',0x0D,1,2,ext=true}),
+row({'0',0x60,2},{'.',0x6E}),
+}}
+end
+local captcha={x=0,y=0,rows={row(letters('1234567890'),0.25,{'N',0x4E},{'Enter',0x0D,2})}}
+local LAYOUTS={{main,nav,pad(18.5,1)},{main,nav},{captcha},{pad(0,0)}}
+local function keysOf(n)
+local c=KV.cache[n]
+if c then return c end
+if n==CUSTOM then
+c=KV.customKeys()
+KV.cache[n]=c
+return c
+end
+c={w=0,h=0}
+for _,block in ipairs(LAYOUTS[n])do
+for r,line in ipairs(block.rows)do
+local x,y=block.x,block.y+r-1
+for _,k in ipairs(line)do
+if type(k)=='number'then
+x=x+k
+else
+local w,h=k[3]or 1,k[4]or 1
+c[#c+1]={text=k[1],vk=k[2],ext=k.ext,arrow=k.arrow,x=x,y=y,w=w,h=h}
+x=x+w
+c.h=math.max(c.h,y+h)
+end
+c.w=math.max(c.w,x)
+end
+end
+end
+KV.cache[n]=c
+return c
+end
+KV.keysOf=keysOf
+local CW,CH=22.5,7
+local function codeOf(k)return string.format('%02X%s',k.vk,k.ext and'e'or'')end
+local byCode={}
+for _,k in ipairs(keysOf(1))do byCode[codeOf(k)]=k end
+function KV.parse(s)
+local list={}
+for code,x,y,w,h in tostring(s):gmatch('(%x%xe?):([%d%.]+):([%d%.]+):([%d%.]+):([%d%.]+)')do
+local k=byCode[code]
+x,y,w,h=tonumber(x),tonumber(y),tonumber(w),tonumber(h)
+if k and x and y and w and h and#list<110 then
+list[#list+1]={text=k.text,vk=k.vk,ext=k.ext,arrow=k.arrow,code=code,
+w=clamp(w,1,8),h=clamp(h,1,2),x=clamp(x,0,CW-1),y=clamp(y,0,CH-1)}
+end
+end
+return list
+end
+local function cust()
+if not KV.cust then KV.cust=KV.parse(ini.keysview.custom)end
+return KV.cust
+end
+local function custSave()
+local t={}
+for _,k in ipairs(cust())do t[#t+1]=string.format('%s:%g:%g:%g:%g',k.code,k.x,k.y,k.w,k.h)end
+ini.keysview.custom=table.concat(t,' ')
+KV.cache[CUSTOM],KV.lvl,dirty=nil,{},true
+end
+function KV.customKeys()
+local list,x0,y0=cust(),math.huge,math.huge
+for _,k in ipairs(list)do x0,y0=math.min(x0,k.x),math.min(y0,k.y)end
+local c={w=1,h=1}
+for i,k in ipairs(list)do
+c[i]={text=k.text,vk=k.vk,ext=k.ext,arrow=k.arrow,x=k.x-x0,y=k.y-y0,w=k.w,h=k.h}
+c.w,c.h=math.max(c.w,k.x-x0+k.w),math.max(c.h,k.y-y0+k.h)
+end
+return c
+end
+local function custFind(code)
+for i,k in ipairs(cust())do if k.code==code then return i end end
+end
+local function custAdd(src)
+local list,x,y=cust(),0,0
+for _,k in ipairs(list)do y=math.max(y,k.y)end
+for _,k in ipairs(list)do if k.y==y then x=math.max(x,k.x+k.w)end end
+if x+src.w>CW then x,y=0,math.min(CH-1,y+1)end
+list[#list+1]={text=src.text,vk=src.vk,ext=src.ext,arrow=src.arrow,code=codeOf(src),
+x=x,y=y,w=src.w,h=src.h}
+KV.sel=#list
+custSave()
+end
+local function custFrom(n)
+KV.cust,KV.sel={},nil
+for _,k in ipairs(keysOf(n))do
+KV.cust[#KV.cust+1]={text=k.text,vk=k.vk,ext=k.ext,arrow=k.arrow,code=codeOf(k),x=k.x,y=k.y,w=k.w,h=k.h}
+end
+custSave()
+end
+local NAMES={[0x01]='ЛКМ',[0x02]='ПКМ',[0x04]='СКМ',[0x05]='Мышь 4',[0x06]='Мышь 5',[0x20]='Пробел',
+[0x26]='Вверх',[0x28]='Вниз',[0x25]='Влево',[0x27]='Вправо',[0x08]='Backspace',[0x14]='CapsLock',
+[0x2C]='PrtSc',[0x13]='Pause',[0x91]='ScrollLock',[0x90]='NumLock',[0x5D]='Menu',
+[0xA1]='Shift (пр.)',[0xA3]='Ctrl (пр.)',[0xA5]='Alt (пр.)'}
+for _,k in ipairs(keysOf(1))do
+if not NAMES[k.vk]then
+NAMES[k.vk]=(k.vk>=0x60 and k.vk<=0x6F and'Num 'or'')..k.text
+end
+end
+local function nameOf(vk)return NAMES[vk]or string.format('0x%02X',vk)end
+local MOUSE={[0x201]=0x01,[0x203]=0x01,[0x204]=0x02,[0x206]=0x02,[0x207]=0x04,[0x209]=0x04}
+local secret
+local function addLog(vk)
+local ok,s=pcall(secret)
+if not ok or s then return end
+local log=KV.log
+log[#log+1]={vk=vk,t=os.clock()}
+while#log>20 do table.remove(log,1)end
+end
+addEventHandler('onWindowMessage',function(id,wp,lp)
+if not KV.on and not KV.logOn then return end
+if id==0x100 or id==0x104 then
+local scan,ext=bit.band(bit.rshift(lp,16),255),bit.band(bit.rshift(lp,24),1)==1
+if wp==0x10 then wp=scan==0x36 and 0xA1 or 0xA0
+elseif wp==0x11 then wp=ext and 0xA3 or 0xA2
+elseif wp==0x12 then wp=ext and 0xA5 or 0xA4
+elseif wp==0x0D then KV.enterExt=ext end
+KV.hit[wp]=os.clock()
+if KV.logOn and bit.band(bit.rshift(lp,30),1)==0 then HH.safe(addLog,wp)end
+elseif id==0x008 then
+KV.hit={}
+elseif KV.logOn and ini.keylog.mouse then
+local vk=MOUSE[id]
+if id==0x20B or id==0x20D then vk=bit.rshift(wp,16)%65536==1 and 0x05 or 0x06 end
+if vk then HH.safe(addLog,vk)end
+end
+end)
+function secret()
+if not sampIsLocalPlayerSpawned()then return true end
+if not sampIsDialogActive()then return false end
+if sampGetCurrentDialogType()==3 then return true end
+local cap=HH.rlower(tostring(sampGetDialogCaption()or''))
+return cap:find(KV.sPass,1,true)~=nil or cap:find(KV.sPin,1,true)~=nil or cap:find('pin',1,true)~=nil
+or cap:find('password',1,true)~=nil
+end
+KV.sPass,KV.sPin=HH.rlower(HH.dec('парол')),HH.rlower(HH.dec('пин-код'))
+local function readKeys(dt)
+local now=os.clock()
+if not KV.secAt or now-KV.secAt>0.1 or now<KV.secAt then
+local ok,s=pcall(secret)
+KV.secAt,KV.secret=now,not ok or s
+end
+KV.blind=KV.secret or(isGameWindowForeground and not isGameWindowForeground())
+KV.step=HH.animOn()and dt/0.14 or 1
+if KV.blind then KV.hit,KV.lvl={},{}end
+end
+local function level(vk,id)
+if KV.blind then return 0 end
+local h=KV.hit[vk]
+local down=isKeyDown(vk)or(h and os.clock()-h<0.05)
+local v=down and 1 or math.max(0,(KV.lvl[id]or 0)-KV.step)
+KV.lvl[id]=v
+return v
+end
+local function argb(c)
+return{bit.band(bit.rshift(c,16),255)/255,bit.band(bit.rshift(c,8),255)/255,bit.band(c,255)/255}
+end
+local function palette(c)
+if c.theme then
+return{key=lerpColor(T.bg,{0,0,0},0.25),act=T.accent,act2=T.accent2,text=WHITE,
+line=lerpColor(T.accent,T.accent2,0.5),a=c.opacity}
+end
+local act=argb(c.actColor)
+return{key=argb(c.keyColor),act=act,act2=act,text=argb(c.txtColor),line=act,a=c.opacity}
+end
+local function cell(dl,a,b,v,P,r)
+local k=(a.x+b.x)/2/math.max(1,imgui.GetIO().DisplaySize.x)
+dl:AddRectFilled(a,b,u32(lerpColor(P.key,lerpColor(P.act,P.act2,k),v),P.a*(0.82+0.18*v)),r)
+dl:AddRect(a,b,u32(lerpColor(P.line,WHITE,v*0.5),P.a*(0.45+0.4*v)),r,RC_ALL,1)
+end
+local function label(dl,text,cx,cy,maxW,size,P)
+local base=D(16)
+local ts=imgui.CalcTextSize(text)
+local s=math.min(size,base*maxW/math.max(1,ts.x))
+local k=s/base
+dl:AddTextFontPtr(fonts.body,s,V2(math.floor(cx-ts.x*k/2+0.5),math.floor(cy-ts.y*k/2+0.5)),
+u32(P.text,math.min(1,P.a+0.15)),text)
+end
+local function drawKey(dl,k,a,b,v,P,u)
+cell(dl,a,b,v,P,math.max(2,u*0.2))
+local cx,cy=(a.x+b.x)/2,(a.y+b.y)/2
+if k.arrow then
+local q,w=u*0.17,k.arrow*math.pi/2
+local function pt(x,y)return V2(cx+x*math.cos(w)-y*math.sin(w),cy+x*math.sin(w)+y*math.cos(w))end
+dl:AddTriangleFilled(pt(0,-q),pt(q,q*0.8),pt(-q,q*0.8),u32(P.text,math.min(1,P.a+0.15)))
+elseif k.text~=''then
+label(dl,k.text,cx,cy,b.x-a.x-u*0.1,#k.text>1 and u*0.4 or u*0.5,P)
+end
+end
+local function keyRect(k,p,u)
+local gap=math.max(1,math.floor(u*0.09+0.5))
+local a=V2(p.x+k.x*u,p.y+k.y*u)
+return a,V2(a.x+k.w*u-gap,a.y+k.h*u-gap)
+end
+local function drawKeyboard(dl,p,u,P)
+for i,k in ipairs(keysOf(ini.keysview.layout))do
+local a,b=keyRect(k,p,u)
+local v=level(k.vk,i)
+if k.ext~=nil and v>0 and(KV.enterExt or false)~=k.ext then v=0;KV.lvl[i]=0 end
+drawKey(dl,k,a,b,v,P,u)
+end
+end
+local LW,LH=8.6,1.25
+local function drawLog(dl,p,u,P,w,h)
+local c,log=ini.keylog,KV.log
+local now=os.clock()
+if KV.move and#log==0 then
+log={{vk=0x57,t=now-1.2},{vk=0xA0,t=now-0.8},{vk=0x20,t=now-0.35}}
+end
+local right=p.x+w/2>imgui.GetIO().DisplaySize.x/2
+local gap,size=math.max(1,u*0.12),u*0.62
+local n=math.min(#log,c.limit)
+for i=0,n-1 do
+local e,nxt=log[#log-i],log[#log-i+1]
+local y1=p.y+h-i*LH*u
+local y0=y1-LH*u+gap
+local fade=n>=c.limit and math.min(1,(n-i)/math.min(4,c.limit))or 1
+local down=i==0 and not KV.blind and isKeyDown(e.vk)
+local name=nameOf(e.vk)
+local tw=imgui.CalcTextSize(name).x*size/D(16)
+local time=c.time and(nxt and nxt.t or now)-e.t
+local tstr=time and time<10 and string.format('%.3f',time)or nil
+local ts=size*0.72
+local sw=tstr and imgui.CalcTextSize(tstr).x*ts/D(16)+u*0.35 or 0
+local bw=tw+u*0.7
+local x0=right and p.x+w-bw or p.x
+local a,b=V2(x0,y0),V2(x0+bw,y1)
+if c.bg then
+dl:AddRectFilled(a,b,u32(down and P.act or P.key,P.a*fade),u*0.22)
+dl:AddRect(a,b,u32(P.line,P.a*fade*0.5),u*0.22,RC_ALL,1)
+end
+local cy=(y0+y1)/2
+local function txt(s,x,sz,col,al)
+local pos=V2(math.floor(x+0.5),math.floor(cy-imgui.GetTextLineHeight()*sz/D(16)/2+0.5))
+dl:AddTextFontPtr(fonts.body,sz,V2(pos.x+1,pos.y+1),u32({0,0,0},al*0.8),s)
+dl:AddTextFontPtr(fonts.body,sz,pos,u32(col,al),s)
+end
+txt(name,x0+u*0.35,size,(down and not c.bg)and P.act or P.text,fade)
+if tstr then
+txt(tstr,right and x0-sw or x0+bw+u*0.35,ts,P.text,fade*0.75)
+end
+end
+end
+local okVk,vkeys=pcall(require,'vkeys')
+local COMMON={[0xA0]=0x10,[0xA1]=0x10,[0xA2]=0x11,[0xA3]=0x11,[0xA4]=0x12,[0xA5]=0x12}
+function KV.classic()
+local c=ini.keylog
+if c.view~=1 or isPauseMenuActive()then return end
+local big=HH.getFont('klbig','Calibri',math.floor(13*c.size+0.5),5)
+local small=HH.getFont('klsmall','Calibri',math.max(1,math.floor(8*c.size+0.5)),5)
+if not big or not small then return end
+local h=renderGetFontDrawHeight(big)
+KV.cw,KV.ch=210*c.size,h*(1+0.8*(c.limit-1))+3
+local pos=KV.cpos
+if not pos then return end
+local log,now=KV.log,os.clock()
+if KV.move and#log==0 then
+log={{vk=0x57,t=now-1.2},{vk=0xA0,t=now-0.8},{vk=0x20,t=now-0.35}}
+end
+local n=math.min(#log,c.limit)
+local X,Y=pos.x+KV.cw,pos.y+KV.ch-(h+3)
+for i=0,n-1 do
+local e,nxt=log[#log-i],log[#log-i+1]
+local row=n-i
+local down=i==0 and not KV.blind and isKeyDown(e.vk)
+local alpha=200
+if not down and n>c.limit-5 and row<=5 then alpha=row*35 end
+local color=alpha*16777216+(down and 0x8DC100 or 0xAAAAAA)
+local x=X
+if c.time then
+local s=string.format('%.3f',(nxt and nxt.t or now)-e.t)
+local w=renderGetFontDrawTextLength(small,s)
+renderFontDrawText(small,s,X-w,Y,color)
+x=X-w-5
+end
+local id=COMMON[e.vk]or e.vk
+local name=okVk and type(vkeys.id_to_name)=='function'and vkeys.id_to_name(id)or u8:decode(nameOf(e.vk))
+renderFontDrawText(big,name,x-renderGetFontDrawTextLength(big,name),Y,color)
+Y=Y-h*0.8
+end
+end
+local FLAGS
+local function window(id,w,h,defX,defY,fn)
+local WF=imgui.WindowFlags
+FLAGS=FLAGS or WF.NoTitleBar+WF.NoResize+WF.NoMove+WF.NoScrollbar+WF.NoScrollWithMouse+WF.NoCollapse
++WF.NoSavedSettings+WF.NoBackground+WF.NoFocusOnAppearing+WF.NoBringToFrontOnFocus+WF.NoNav
+local m=D(6)
+HH.winSize[id]={w+2*m,h+2*m}
+HH.winPlace(id,defX-m,defY-m,0)
+imgui.SetNextWindowSize(V2(w+2*m,h+2*m),imgui.Cond.Always)
+imgui.Begin('##'..id,nil,KV.move and FLAGS or FLAGS+WF.NoInputs)
+local ok,err=pcall(function()
+local wp,dl=imgui.GetWindowPos(),imgui.GetWindowDrawList()
+if KV.move then
+local a,b=V2(wp.x+2,wp.y+2),V2(wp.x+w+2*m-2,wp.y+h+2*m-2)
+dl:AddRectFilled(a,b,u32(T.accent,0.18),D(8))
+dl:AddRect(a,b,u32(T.accent2,0.9),D(8),RC_ALL,2)
+end
+fn(dl,V2(wp.x+m,wp.y+m))
+if KV.move then HH.winDrag(id)end
+end)
+imgui.End()
+if not ok then error(err,0)end
+end
+local function drawAll()
+if not T.bg or not T.accent or not fonts.body then return end
+local io=imgui.GetIO()
+curAlpha=1
+readKeys(math.min(io.DeltaTime,0.1))
+local snap=snapshot()
+local ok,err=pcall(function()
+pushFont(fonts.body)
+local sw,sh=io.DisplaySize.x,io.DisplaySize.y
+if KV.on and#keysOf(ini.keysview.layout)>0 then
+local c=ini.keysview
+local P,keys=palette(c),keysOf(c.layout)
+local u=math.min(D(27)*c.size,(sw-D(20))/keys.w)
+local w,h=keys.w*u,keys.h*u
+window('kvkeys',w,h,(sw-w)/2,sh-h-D(24),function(dl,p)drawKeyboard(dl,p,u,P)end)
+end
+if KV.logOn and ini.keylog.view==1 then
+local w,h=KV.cw or D(210),KV.ch or D(200)
+window('kvlogc',w,h,sw-w-10,sh-h,function(_,p)KV.cpos={x=p.x,y=p.y}end)
+elseif KV.logOn then
+local c=ini.keylog
+local P=palette(c)
+local u=math.min(D(24)*c.size,(sh-D(20))/(LH*c.limit))
+local w,h=LW*u,LH*u*c.limit
+window('kvlog',w,h,sw-w-D(16),sh-h-D(24),function(dl,p)drawLog(dl,p,u,P,w,h)end)
+end
+popFont(fonts.body)
+end)
+if not ok then
+recover(snap)
+KV.move=false
+error(err,0)
+end
+end
+HH.overlay(function()
+KV.on,KV.logOn=featureEnabled('keysview'),featureEnabled('keylogger')
+if not KV.logOn and#KV.log>0 then KV.log={}end
+if not KV.on and not KV.logOn then KV.move=false;return false end
+return not KV.move and not isPauseMenuActive()
+end,function()HH.safe(drawAll)end)
+imgui.OnFrame(function()return KV.move==true and not isPauseMenuActive()end,function()
+HH.safe(drawAll)
+if not KV.move or not T.panel then return end
+local R=math.max(D(10),D(ini.main.rounding))
+imgui.SetNextWindowPos(V2(imgui.GetIO().DisplaySize.x/2,D(40)),imgui.Cond.Always,V2(0.5,0))
+imgui.PushStyleColor(imgui.Col.WindowBg,v4(T.panel,0.98))
+imgui.PushStyleColor(imgui.Col.Border,v4(lerpColor(T.accent,T.accent2,0.5),0.65))
+imgui.PushStyleVarFloat(imgui.StyleVar.WindowRounding,R)
+imgui.PushStyleVarFloat(imgui.StyleVar.WindowBorderSize,1.5)
+imgui.PushStyleVarVec2(imgui.StyleVar.WindowPadding,V2(D(22),D(18)))
+imgui.Begin('##kvmove',nil,imgui.WindowFlags.AlwaysAutoResize+imgui.WindowFlags.NoCollapse+imgui.WindowFlags.NoMove
++imgui.WindowFlags.NoTitleBar+imgui.WindowFlags.NoSavedSettings)
+imgui.PopStyleVar(3)
+imgui.PopStyleColor(2)
+local snap=snapshot()
+local ok,err=pcall(function()
+pushFont(fonts.body)
+Dim('Перетащи мышкой туда, где удобно.',D(330))
+HH.gap(4)
+if HH.btn('Готово',120,'primary','kvok')then KV.stop()end
+imgui.SameLine(0,D(8))
+if HH.btn('Вернуть на место',170,'secondary','kvreset')then KV.resetPos()end
+popFont(fonts.body)
+end)
+if not ok then
+recover(snap)
+KV.move=false
+print('[HirotoHelper] экранная клавиатура: '..tostring(err))
+end
+imgui.End()
+HH.plainCursor()
+end)
+function KV.resetPos()
+for _,id in ipairs({'kvkeys','kvlog','kvlogc'})do ini.winpos[id..'_x'],ini.winpos[id..'_y']=nil,nil end
+HH.winDragged=nil
+dirty=true
+end
+function KV.stop()
+KV.move,HH.winDragged=false,nil
+if dirty then save()end
+setShow(true)
+HH.modalReq=KV.back or'keysview'
+end
+local function placeButton(id)
+if HH.btn('Изменить расположение',220,'primary','kvpos'..id)then
+if HH.feat(id).enabled[0]then
+KV.move,KV.back=true,id
+HH.modalCur=nil;imgui.CloseCurrentPopup()
+setShow(false)
+else
+HH.toast(HH.modals[id].title,'Сначала включи функцию на карточке.','warn')
+end
+end
+end
+local function colors(c,id)
+HH.sliderF('Непрозрачность##kvo'..id,c,'opacity',0.2,1.0)
+HH.chk('Цвета как у темы меню',c,'theme')
+if not c.theme then
+HH.colRGB('Клавиши##kvc1'..id,c,'keyColor')
+HH.colRGB('Нажатая клавиша##kvc2'..id,c,'actColor')
+HH.colRGB('Подписи##kvc3'..id,c,'txtColor')
+end
+end
+local function editor()
+local P=palette({theme=true,opacity=1})
+local dl,cw=imgui.GetWindowDrawList(),HH.cw()
+local u=cw/CW
+HH.note('Нажми на клавишу, чтобы добавить её или убрать.')
+local p=imgui.GetCursorScreenPos()
+for i,k in ipairs(keysOf(1))do
+local a,b=keyRect(k,p,u)
+imgui.SetCursorScreenPos(a)
+local at=custFind(codeOf(k))
+if imgui.InvisibleButton('##kvp'..i,V2(b.x-a.x,b.y-a.y))then
+if at then table.remove(cust(),at);KV.sel=nil;custSave()else custAdd(k)end
+end
+hoverFx()
+local hv=animate('kvp'..i,imgui.IsItemHovered()and 1 or 0,14)
+drawKey(dl,k,a,b,math.max(at and 0.85 or 0,hv*0.4),P,u)
+end
+imgui.SetCursorScreenPos(p)
+imgui.Dummy(V2(cw,keysOf(1).h*u))
+HH.gap(2)
+HH.note('Твоя клавиатура: перетаскивай клавиши мышкой. Нажми на клавишу, чтобы изменить её ширину.')
+p=imgui.GetCursorScreenPos()
+local pb=V2(p.x+cw,p.y+CH*u)
+dl:AddRectFilled(p,pb,u32(T.bg,0.7),rad())
+dl:AddRect(p,pb,u32(T.accent,0.35),rad(),RC_ALL,1)
+local list=cust()
+for i,k in ipairs(list)do
+local a,b=keyRect(k,p,u)
+imgui.SetCursorScreenPos(a)
+imgui.InvisibleButton('##kvc'..i,V2(b.x-a.x,b.y-a.y))
+hoverFx()
+if imgui.IsItemActive()then
+local m=imgui.GetIO().MousePos
+if KV.drag~=k then KV.drag,KV.dragX,KV.dragY,KV.sel=k,m.x-a.x,m.y-a.y,i end
+local x=clamp(math.floor((m.x-KV.dragX-p.x)/u*4+0.5)/4,0,CW-k.w)
+local y=clamp(math.floor((m.y-KV.dragY-p.y)/u*4+0.5)/4,0,CH-k.h)
+if x~=k.x or y~=k.y then k.x,k.y=x,y;custSave()end
+elseif KV.drag==k then
+KV.drag=nil
+end
+a,b=keyRect(k,p,u)
+drawKey(dl,k,a,b,KV.sel==i and 0.9 or imgui.IsItemHovered()and 0.3 or 0,P,u)
+end
+if#list==0 then
+local s='Пока пусто'
+local ts=imgui.CalcTextSize(s)
+dl:AddText(V2((p.x+pb.x-ts.x)/2,(p.y+pb.y-ts.y)/2),u32(T.dim),s)
+end
+imgui.SetCursorScreenPos(p)
+imgui.Dummy(V2(cw,CH*u))
+HH.gap(2)
+local k=list[KV.sel or 0]
+if k then
+if HH.btn('Уже',80,'secondary','kvw1')and k.w>1 then k.w=k.w-0.25;custSave()end
+imgui.SameLine(0,D(8))
+if HH.btn('Шире',80,'secondary','kvw2')and k.w<8 and k.x+k.w<CW then k.w=k.w+0.25;custSave()end
+imgui.SameLine(0,D(8))
+if HH.btn('Убрать клавишу',150,'danger','kvdel')then table.remove(list,KV.sel);KV.sel=nil;custSave()end
+else
+HH.btn('Клавиша не выбрана',326,'secondary','kvnone')
+end
+imgui.SameLine(0,D(8))
+if HH.btn('Очистить всё',130,'danger','kvclear')then KV.cust,KV.sel={},nil;custSave()end
+imgui.SameLine(0,D(8))
+if HH.btn('Назад',110,'primary','kvdone')then KV.edit,KV.sel=false,nil end
+HH.gap(2)
+HH.note('Взять за основу готовую раскладку. Твоя текущая заменится.')
+for n=1,CUSTOM-1 do
+if HH.btn(KV.names[n],130,'secondary','kvbase'..n)then custFrom(n)end
+if n<CUSTOM-1 then imgui.SameLine(0,D(8))end
+end
+end
+HH.modals.keysview={title='Экранная клавиатура',width=function()return D(KV.edit and 780 or 560)end,draw=function()
+local c=ini.keysview
+if not KV.drawnAt or os.clock()-KV.drawnAt>0.4 then KV.edit,KV.sel=false,nil end
+KV.drawnAt=os.clock()
+if KV.edit then editor();return end
+HH.head('Раскладка')
+local n=HH.segTabs(KV.names,c.layout,HH.cw(),'kvl')
+if n~=c.layout then c.layout,KV.lvl,dirty=n,{},true end
+if c.layout==CUSTOM then
+HH.gap(2)
+if#cust()==0 then HH.note('Твоя клавиатура пока пустая, поэтому на экране её не видно.')end
+if HH.btn('Собрать клавиатуру',200,'primary','kvedit')then KV.edit=true end
+end
+HH.gap(4)
+HH.head('Вид')
+HH.sliderF('Размер##kvs',c,'size',0.6,2.0)
+colors(c,'k')
+HH.note('При вводе пароля и до входа в игру нажатия не подсвечиваются.')
+HH.gap()
+placeButton('keysview')
+end}
+HH.modals.keylogger={title='KeyLogger',width=function()return D(560)end,draw=function()
+local c=ini.keylog
+HH.head('Вид')
+local n=HH.segTabs({'Классический','Кастомный'},c.view,HH.cw(),'klv')
+if n~=c.view then c.view,dirty=n,true end
+HH.gap(2)
+HH.sliderI('Сколько клавиш показывать##kll',c,'limit',3,20)
+HH.sliderF('Размер##kls',c,'size',0.6,2.0)
+HH.chk('Время между нажатиями',c,'time')
+HH.chk('Показывать кнопки мыши',c,'mouse')
+if c.view==2 then
+HH.gap(4)
+HH.head('Оформление')
+HH.chk('Фон под клавишами',c,'bg')
+colors(c,'l')
+end
+HH.note('Список виден только тебе на экране, никуда не сохраняется и не отправляется. Пароли при входе и в обычных диалогах в него не попадают.')
+HH.gap()
+placeButton('keylogger')
+imgui.SameLine(0,D(8))
+if HH.btn('Очистить',120,'secondary','klclr')then KV.log={}end
+end}
+end
+HH.KV.setup()
 HH.ib=0
 function HH.drawCapBar()
 local sw,sh=getScreenResolution()
@@ -9652,13 +10362,14 @@ end
 curAlpha=prevA
 end
 )
-imgui.OnFrame(function()return HH.mapEdit==true end,HH.cursorFrame,function()HH.drawMapEditor()end)
+imgui.OnFrame(function()return HH.mapEdit==true end,function()HH.drawMapEditor();HH.plainCursor()end)
 local tabFns={tabHome,tabFeatures,HH.tabSettings,HH.tabReconnect,tabAbout}
 imgui.OnInitialize(function()
 calcLayout()
 imgui.GetIO().IniFilename=nil
 local atlas=imgui.GetIO().Fonts
-local glyphs=atlas:GetGlyphRangesCyrillic()
+HH.glyphs=HH.ffi.new('unsigned short[9]',{0x20,0xFF,0x400,0x52F,0x2010,0x2026,0x2116,0x2116,0})
+local glyphs=HH.glyphs
 local dir=getFolderPath(0x14)..'\\'
 local function load(list,size)
 for _,file in ipairs(list)do
@@ -10317,7 +11028,6 @@ imgui.EndChild()
 end
 imgui.OnFrame(
 function()return show or openT>0.001 end,
-HH.cursorFrame,
 function()
 local rawdt=imgui.GetIO().DeltaTime
 local dt=math.min(rawdt,0.1)
@@ -10408,6 +11118,7 @@ imgui.PopStyleVar(3)
 curAlpha=1
 drawFeatureModals(wp,W,H)
 drawOverlays(wp,H,CW,dt,sw,sh)
+HH.plainCursor()
 end
 )
 function sampev.onShowDialog(id,style,title,button1,button2,text)
@@ -11230,10 +11941,11 @@ if wparam~=0x1B then return end
 if msgId==0x100 or msgId==0x104 then
 if escConsumed then
 consumeEsc()
-elseif(show or HH.mapEdit)and not sampIsChatInputActive()and not sampIsDialogActive()then
+elseif(show or HH.mapEdit or HH.KV.move)and not sampIsChatInputActive()and not sampIsDialogActive()then
 escConsumed=true
 consumeEsc()
 if HH.mapEdit then HH.closeMapEditor()
+elseif HH.KV.move then HH.KV.stop()
 elseif HH.modalCur then HH.modalClose=true
 else setShow(false)end
 end
