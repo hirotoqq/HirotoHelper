@@ -1,6 +1,6 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('1.0.19')
+script_version('1.0.20')
 require'lib.moonloader'
 do
 local ffi=require'ffi'
@@ -1148,7 +1148,12 @@ HH.clamp(ini.keylog,'limit',3,20)
 ini.keylog.limit=math.floor(ini.keylog.limit)
 HH.clamp(ini.keylog,'size',0.6,2)
 HH.clamp(ini.keylog,'opacity',0.2,1)
-HH.sect('fastmap',{map=HH.mapDef,playerNew=false,cpNew=false,hold=true,gpsLine=true,gpsWidth=3,gpsColor=0xFFFF4B4B,gpsDist=false})
+ini.trhist=nil
+HH.sect('fastmap',{map=HH.mapDef,playerNew=false,cpNew=false,hold=true,gpsLine=true,gpsWidth=3,gpsColor=0xFFFF4B4B,gpsDist=false,
+cpColor=0xFA3C3C,cpSize=12,ringColor=0xFF2D3D,ringSize=20,ringWidth=2.5,dotColor=0xFF2D3D,dotSize=6})
+for k,v in pairs({cpSize={6,40},ringSize={10,60},ringWidth={1,10},dotSize={0,40}})do
+HH.clamp(ini.fastmap,k,v[1],v[2])
+end
 ini.fastmap.gpsShadow,ini.fastmap.gpsCp=nil,nil
 HH.clamp(ini.fastmap,'gpsWidth',1,8)
 HH.msDef={
@@ -2426,6 +2431,14 @@ px,py=x,y
 end
 local x,y=cx+math.cos(-0.6)*h,cy+math.sin(-0.6)*h
 dl:AddTriangleFilled(V2(x-h*0.75,y),V2(x+h*0.25,y-h*0.75),V2(x+h*0.25,y+h*0.2),col)
+elseif i==8 then
+dl:AddRectFilled(V2(cx-h*0.55,cy-h*0.8),V2(cx+h*0.55,cy+h),col,2)
+dl:AddTriangleFilled(V2(cx-h*0.45,cy-h*0.8),V2(cx-h*0.45,cy+h*0.05),V2(cx-h*1.15,cy-h*0.15),col)
+dl:AddTriangleFilled(V2(cx+h*0.45,cy-h*0.8),V2(cx+h*1.15,cy-h*0.15),V2(cx+h*0.45,cy+h*0.05),col)
+dl:AddCircleFilled(V2(cx,cy-h*0.85),h*0.32,u32(T.panel),12)
+elseif i==7 then
+dl:AddRect(V2(cx-h*0.85,cy-h),V2(cx+h*0.85,cy+h),col,3,RC_ALL,2)
+for k=-1,1 do dl:AddLine(V2(cx-h*0.4,cy+k*h*0.45),V2(cx+h*0.45,cy+k*h*0.45),col,2)end
 else
 dl:AddCircle(V2(cx,cy),h,col,24,2)
 dl:AddLine(V2(cx,cy-h*0.05),V2(cx,cy+h*0.5),col,2)
@@ -2664,9 +2677,87 @@ fastMap.mapFile,fastMap.mapTexture=want,fastMapLoad(want)
 if old and renderReleaseTexture then pcall(renderReleaseTexture,old)end
 if not fastMap.mapTexture then msg('Не удалось открыть moonloader/map/'..want)end
 end
+function HH.cpDefault(c)
+return c.ringColor==0xFF2D3D and c.dotColor==0xFF2D3D and c.ringSize==20 and c.dotSize==6
+and math.abs(c.ringWidth-2.5)<0.05
+end
+function HH.pngRgba(n,px,h)
+h=h or n
+local bxor,band,shr,char=bit.bxor,bit.band,bit.rshift,string.char
+if not HH.crcT then
+HH.crcT={}
+for i=0,255 do
+local c=i
+for _=1,8 do c=band(c,1)==1 and bxor(shr(c,1),0xEDB88320)or shr(c,1)end
+HH.crcT[i]=c
+end
+end
+local function be(v)return char(band(shr(v,24),255),band(shr(v,16),255),band(shr(v,8),255),band(v,255))end
+local function chunk(id,data)
+local c,d=-1,id..data
+for i=1,#d do c=bxor(HH.crcT[band(bxor(c,d:byte(i)),255)],shr(c,8))end
+return be(#data)..d..be(bit.bnot(c))
+end
+local rows={}
+for y=0,h-1 do rows[#rows+1]='\0'..table.concat(px,'',y*n+1,y*n+n)end
+local raw=table.concat(rows)
+local a,b=1,0
+for i=1,#raw do a=(a+raw:byte(i))%65521;b=(b+a)%65521 end
+local z={'\120\1'}
+for i=1,#raw,65535 do
+local part=raw:sub(i,i+65534)
+local len=#part
+z[#z+1]=char(i+len>#raw and 1 or 0,len%256,math.floor(len/256),255-len%256,255-math.floor(len/256))..part
+end
+z[#z+1]=be(bit.bor(bit.lshift(b,16),a))
+z=table.concat(z)
+return'\137PNG\r\n\26\n'..chunk('IHDR',be(n)..be(h)..'\8\6\0\0\0')..chunk('IDAT',z)..chunk('IEND','')
+end
+function HH.cpPixels(c,n)
+local px,mid={},(n-1)/2
+local ro,dr=c.ringSize/2,c.dotSize/2
+local ri=math.max(0,ro-c.ringWidth)
+local function rgb(v)return bit.band(bit.rshift(v,16),255),bit.band(bit.rshift(v,8),255),bit.band(v,255)end
+local r1,g1,b1=rgb(c.ringColor)
+local r2,g2,b2=rgb(c.dotColor)
+for y=0,n-1 do
+for x=0,n-1 do
+local d=math.sqrt((x-mid)^2+(y-mid)^2)
+local ar=clamp(ro-d+0.5,0,1)*clamp(d-ri+0.5,0,1)
+if ri<=0 then ar=clamp(ro-d+0.5,0,1)end
+local ad=dr>0 and clamp(dr-d+0.5,0,1)or 0
+local al=ad+ar*(1-ad)
+local k=al>0 and ad/al or(d<(dr+ri)/2 and dr>0)and 1 or 0
+local function mix(p,q)return math.floor(p+(q-p)*k+0.5)end
+px[#px+1]=string.char(mix(r1,r2),mix(g1,g2),mix(b1,b2),math.floor(al*255+0.5))
+end
+end
+return px
+end
+function HH.cpTexture()
+local c=ini.fastmap
+if HH.cpDefault(c)and fastMap.checkpoint2 then return fastMap.checkpoint2,24 end
+local key=table.concat({c.ringColor,c.ringSize,string.format('%.1f',c.ringWidth),c.dotColor,c.dotSize},' ')
+if fastMap.cpKey~=key and os.clock()-(fastMap.cpAt or-1)>0.1 then
+fastMap.cpKey,fastMap.cpAt=key,os.clock()
+local path=getWorkingDirectory()..'\\map\\cp_custom.png'
+local f=io.open(path,'wb')
+if f then
+f:write(HH.pngRgba(64,HH.cpPixels(c,64)));f:close()
+local old=fastMap.cpTex
+fastMap.cpTex=fastMapLoad('cp_custom.png')
+if old and renderReleaseTexture then pcall(renderReleaseTexture,old)end
+end
+end
+if fastMap.cpTex then return fastMap.cpTex,64 end
+return fastMap.checkpoint2,24
+end
 local function fastMapKeyDown(f)
 if not f then return false end
 local key=f.mouseKey or f.bindCode
+if not key then return false end
+local best,held=HH.bindBest(key)
+if not HH.bindHit(f,best,held)then return false end
 if f.mouseKey and HH.HirotoMouseButtons and HH.HirotoMouseButtons[f.mouseKey]then
 return true
 end
@@ -2751,7 +2842,7 @@ end
 function HH.mapGpsLine(sx,sy,px,py,gx,gy)
 local c=ini.fastmap
 local x,y=fastMapCoord(gx,gy)
-local from,to=c.playerNew and 10 or 0,c.cpNew and 10 or 0
+local from,to=c.playerNew and 10 or 0,c.cpNew and math.max(c.ringSize,c.dotSize)/2 or 0
 local len2d=math.sqrt((x-sx)^2+(y-sy)^2)
 if len2d>from+to then
 local ux,uy=(x-sx)/len2d,(y-sy)/len2d
@@ -2767,7 +2858,8 @@ local okL,len=pcall(renderGetFontDrawTextLength,font,text)
 local mx,_,size=fastMapSize()
 len=okL and len or 40
 local tx=math.max(mx+2,math.min(mx+size-len-2,x-len/2))
-renderFontDrawText(font,text,tx,y+13,0xFFFFFFFF)
+local half=c.cpNew and math.max(c.ringSize,c.dotSize)/2 or c.cpSize/2
+renderFontDrawText(font,text,tx,y+math.max(13,math.floor(half+3)),0xFFFFFFFF)
 end
 local function fastMapRender()
 if not fastMap.render or sampIsDialogActive()or sampIsScoreboardOpen()then return end
@@ -2821,11 +2913,15 @@ end
 end
 if cp then
 local x,y=fastMapCoord(cp[1],cp[2])
-if ini.fastmap.cpNew and fastMap.checkpoint2 then
-renderDrawTexture(fastMap.checkpoint2,x-12,y-12,24,24,0,0xFFFFFFFF)
+local tex,size
+if ini.fastmap.cpNew then tex,size=HH.cpTexture()end
+if tex then
+if size==64 then x,y=math.floor(x+0.5),math.floor(y+0.5)end
+renderDrawTexture(tex,x-size/2,y-size/2,size,size,0,0xFFFFFFFF)
 else
-renderDrawBox(x-6,y-6,12,12,0xFF000000)
-renderDrawBox(x-5,y-5,10,10,mapArgb(255,250,60,60))
+local n=ini.fastmap.cpSize
+renderDrawBox(x-n/2,y-n/2,n,n,0xFF000000)
+renderDrawBox(x-n/2+1,y-n/2+1,n-2,n-2,0xFF000000+ini.fastmap.cpColor)
 end
 end
 end
@@ -3065,9 +3161,9 @@ nowWord=HH.dec('Текущее время'),
 HH.fails={
 {HH.dec('Ответ неверный!'),true},
 {HH.dec('Неверный код!'),true},
-{HH.dec('Этот дом уже куплен!'),false},
-{HH.dec('Этот дом уже кем то куплен!'),false},
-{HH.dec('Этот бизнес уже кем то куплен'),false},
+{HH.dec('Этот дом уже куплен!'),false,'house'},
+{HH.dec('Этот дом уже кем то куплен!'),false,'house'},
+{HH.dec('Этот бизнес уже кем то куплен'),false,'biz'},
 }
 function HH.rlower(s)
 s=tostring(s):lower()
@@ -3219,20 +3315,21 @@ if ok==true then return HH.argb(lerpColor(a,WHITE,0.40))end
 if ok==false then return HH.argb(lerpColor(a,{0,0,0},0.35))end
 return HH.argb(a)
 end
+function HH.capMark(dt,input)return string.format('%.3f сек. [%s]',dt,(tostring(input):gsub('[^%w]','?')))end
 function HH.capChat(dt,input,ok,was)
 local c=ini.captcha
-local clean=tostring(input):gsub('[^%w]','?')
+local mark=HH.capMark(dt,input)
 local extra=(ok==false and was)and('. Было: '..was)or''
 if not c.timerChat then
 if extra~=''then msg('Неверный код'..extra,HH.capCol(false))end
 return
 end
 if ok==true then
-msg(string.format('Капча верная: %.3f сек. [%s]',dt,clean),HH.capCol(true))
+msg('Капча верная: '..mark,HH.capCol(true))
 elseif ok==false then
-msg(string.format('Капча неверная: %.3f сек. [%s]%s',dt,clean,extra),HH.capCol(false))
+msg('Капча неверная: '..mark..extra,HH.capCol(false))
 else
-msg(string.format('Время ввода капчи: %.3f сек. [%s]',dt,clean),HH.capCol(nil))
+msg('Время ввода капчи: '..mark,HH.capCol(nil))
 end
 end
 function HH.capResolve(ok)
@@ -3361,6 +3458,7 @@ HH.digit(digits[i+1],259+nextPos,124,scale)
 end
 tr.code=code
 tr.start=os.clock()
+HH.TR.begin()
 HH.trainDialog()
 end
 function HH.trainDialog()
@@ -3381,6 +3479,7 @@ tr.code=nil
 tr.btn,tr.inp=0,''
 HH.trainClear()
 if button~=1 then return end
+HH.TR.finish(input,dt)
 if input==code then
 HH.captchaOk(dt)
 HH.showTimer(dt,input,true)
@@ -3683,6 +3782,7 @@ end
 function HH.onMsg(color,text)
 text=tostring(text or'')
 if HH.on('pluschat')then HH.pcAdd(color,text)end
+HH.safe(HH.J.onChat,color,text)
 local bought=text:find(HH.s.veh,1,true)
 or(color==ini.captcha.buyColor and(text:find(HH.s.biz,1,true)or text:find(HH.s.house,1,true)))
 if bought then
@@ -3691,6 +3791,7 @@ local first=now-HH.lastBuy>1.5
 HH.lastBuy=now
 local t=HH.capTime()
 if first then
+HH.safe(HH.J.onBuy,text:find(HH.s.veh,1,true)and'car'or text:find(HH.s.biz,1,true)and'biz'or'house')
 HH.onPurchase()
 HH.lastBuyT=t
 HH.cap.time,HH.cap.input=nil,''
@@ -3703,6 +3804,7 @@ end
 if color==-10270721 or color==-1347440641 then
 for _,f in ipairs(HH.fails)do
 if text:find(f[1],1,true)then
+HH.safe(HH.J.onFail,f[3],f[2]and'code'or'taken')
 if f[2]then ini.captcha.ncode=ini.captcha.ncode+1;dirty=true;HH.capResolve(false)end
 if HH.on('jt')and ini.captcha.jtErrors then
 local t=HH.capTime()
@@ -5380,6 +5482,7 @@ local otherFeatures={
 {'shortcmds','Сокращение команд','Короткие команды: /fh ID - поиск дома (/findihouse), /fbiz ID - поиск бизнеса (/findibiz).'},
 {'keysview','Экранная клавиатура','Показывает на экране клавиатуру с подсветкой нажатий. Удобно для записи видео.'},
 {'keylogger','KeyLogger','Показывает на экране список последних нажатых клавиш и время между нажатиями.'},
+{'cpview','Вид чекпоинта','Меняет цвет, прозрачность и текстуру чекпоинта в игре.'},
 {'vehiclehp','VehicleHP','Показывает над транспортом, в котором вы сидите, его HP, скорость и состояние дверей.'},
 }
 for _,item in ipairs(otherFeatures)do
@@ -5387,9 +5490,11 @@ local update=nil
 if item[1]=='pluschat'then update=function()HH.tickPlusChat()end end
 if item[1]=='servertime'then update=function()HH.tickCTime()end end
 if item[1]=='keylogger'then update=function()HH.KV.classic()end end
+local off=nil
+if item[1]=='cpview'then update,off=function()HH.CP.tick()end,function()HH.CP.off()end end
 if item[1]=='vehiclehp'then update=function()HH.tickVehicleHP()end end
 registerFeature{id=item[1],group='Прочее',name=item[2],desc=item[3],
-bind=item[1]=='captrain',update=update}
+bind=item[1]=='captrain',update=update,onDisable=off,onPause=off}
 end
 registerFeature{id='newrestoredialogs',group='Скрипты',name='NewRestoreDialogs',
 desc='Возвращает старые диалоги, ESC-меню и TAB вместо новых CEF-окон, а суммы в диалогах показывает обычными числами.',
@@ -5430,7 +5535,7 @@ onDisable=function()
 HH.toast('OldMoneySeparator','Функция выключена. Уже показанные суммы вернутся к обычному виду после перезахода на сервер.','info')
 end}
 registerFeature{id='fpsup',group='Скрипты',name='FPS UP',
-desc='Повышает FPS: скрывает тюнинг машин, аксессуары, объекты, ники, тени и эффекты, меняет дальность прорисовки, туман и LOD.',
+desc='Повышает FPS: скрывает тюнинг машин, аксессуары, объекты, ники, тени и эффекты, меняет дальность прорисовки, туман и LOD, убирает рябь вдалеке.',
 update=function()if HH.FPS.ok then HH.FPS.tick()end end,
 onEnable=function()if HH.FPS.ok then HH.FPS.env.setEnabled(true);HH.FPS.env.markDirty()end end,
 onDisable=function()if HH.FPS.ok then HH.FPS.env.setEnabled(false);HH.FPS.env.markDirty()end end}
@@ -5476,6 +5581,7 @@ visFog=imgui.new.float(20.0)
 visLod=imgui.new.float(280.0)
 visVehLod=imgui.new.float(200.0)
 postfxOff=imgui.new.bool(false)
+mipFix=imgui.new.bool(false)
 noPointLight=imgui.new.bool(false)
 visLastTick=0
 NOP5={0x90,0x90,0x90,0x90,0x90}
@@ -5575,6 +5681,7 @@ CONFIG_FIELDS={
 {'visLod',visLod,CFG_NUMBER},
 {'visVehLod',visVehLod,CFG_NUMBER},
 {'postfxOff',postfxOff,CFG_BOOL},
+{'mipFix',mipFix,CFG_BOOL},
 {'noPointLight',noPointLight,CFG_BOOL},
 {'tunOn',tun.on,CFG_BOOL},
 {'tunParts',tun.parts,CFG_BOOL},
@@ -6800,6 +6907,582 @@ for _,it in ipairs(list)do markVehicleModAsNoLongerNeeded(it[2])end
 end
 end
 HH.TUN.setup()
+HH.MIP={}
+function HH.MIP.setup()
+local MP,ffi=HH.MIP,HH.ffi
+local floor,max,min=math.floor,math.max,math.min
+local band,bor,shl,shr=bit.band,bit.bor,bit.lshift,bit.rshift
+local DXT1,DXT3,DXT5,A8,X8=0x31545844,0x33545844,0x35545844,21,22
+MP.FMT={[DXT1]=8,[DXT3]=16,[DXT5]=16,[A8]=4,[X8]=4}
+local pr,pg,pb,pa=ffi.new('int[4]'),ffi.new('int[4]'),ffi.new('int[4]'),ffi.new('int[8]')
+local function palette(c0,c1,three)
+pr[0],pg[0],pb[0]=floor(shr(c0,11)*255/31),floor(band(shr(c0,5),63)*255/63),floor(band(c0,31)*255/31)
+pr[1],pg[1],pb[1]=floor(shr(c1,11)*255/31),floor(band(shr(c1,5),63)*255/63),floor(band(c1,31)*255/31)
+if three then
+pr[2],pg[2],pb[2]=shr(pr[0]+pr[1],1),shr(pg[0]+pg[1],1),shr(pb[0]+pb[1],1)
+pr[3],pg[3],pb[3]=0,0,0
+else
+pr[2],pg[2],pb[2]=floor((2*pr[0]+pr[1])/3),floor((2*pg[0]+pg[1])/3),floor((2*pb[0]+pb[1])/3)
+pr[3],pg[3],pb[3]=floor((pr[0]+2*pr[1])/3),floor((pg[0]+2*pg[1])/3),floor((pb[0]+2*pb[1])/3)
+end
+end
+local function alphas(a0,a1)
+pa[0],pa[1]=a0,a1
+if a0>a1 then
+for i=1,6 do pa[i+1]=floor(((7-i)*a0+i*a1)/7)end
+else
+for i=1,4 do pa[i+1]=floor(((5-i)*a0+i*a1)/5)end
+pa[6],pa[7]=0,255
+end
+end
+local function decodeRow(src,at,fmt,out,w,h,by,opaque)
+local seen,size=false,MP.FMT[fmt]
+for bx=0,max(1,w/4)-1 do
+local p=at+bx*size
+local c=fmt==DXT1 and p or p+8
+local c0,c1=src[c]+src[c+1]*256,src[c+2]+src[c+3]*256
+local three=fmt==DXT1 and c0<=c1
+palette(c0,c1,three)
+if fmt==DXT5 then alphas(src[p],src[p+1])end
+for y=0,min(4,h)-1 do
+local idx=src[c+4+y]
+local o=((by*4+y)*w+bx*4)*4
+local ab=0
+if fmt==DXT3 then ab=src[p+y*2]+src[p+y*2+1]*256
+elseif fmt==DXT5 then
+local q=p+2+shr(y,1)*3
+ab=shr(src[q]+src[q+1]*256+src[q+2]*65536,band(y,1)*12)
+end
+for x=0,min(4,w)-1 do
+local k=band(shr(idx,x*2),3)
+local a=255
+if fmt==DXT1 then if three and k==3 and not opaque then a=0 end
+elseif fmt==DXT3 then a=band(shr(ab,x*4),15)*17
+else a=pa[band(shr(ab,x*3),7)]end
+if a<255 then seen=true end
+out[o+x*4],out[o+x*4+1],out[o+x*4+2],out[o+x*4+3]=pb[k],pg[k],pr[k],a
+end
+end
+end
+return seen
+end
+local px=ffi.new('int[16]')
+local function encodeRow(img,w,h,by,fmt,dst,at,alpha)
+local size=MP.FMT[fmt]
+for bx=0,max(1,w/4)-1 do
+local p=at+bx*size
+local c=fmt==DXT1 and p or p+8
+local r0,g0,b0,r1,g1,b1=255,255,255,0,0,0
+local solid,sr,sg,sb=0,0,0,0
+for i=0,15 do
+local x,y=min(bx*4+band(i,3),w-1),min(by*4+shr(i,2),h-1)
+local o=(y*w+x)*4
+px[i]=o
+if not alpha or img[o+3]>7 then
+local b,g,r=img[o],img[o+1],img[o+2]
+solid,sr,sg,sb=solid+1,sr+r,sg+g,sb+b
+r0,g0,b0=min(r0,r),min(g0,g),min(b0,b)
+r1,g1,b1=max(r1,r),max(g1,g),max(b1,b)
+end
+end
+if solid==0 then r0,g0,b0,r1,g1,b1,solid=0,0,0,0,0,0,1 end
+local mr,mg,mb,cr,cb=sr/solid,sg/solid,sb/solid,0,0
+for i=0,15 do
+local o=px[i]
+local dg=img[o+1]-mg
+cr,cb=cr+(img[o+2]-mr)*dg,cb+(img[o]-mb)*dg
+end
+if cr<0 then r0,r1=r1,r0 end
+if cb<0 then b0,b1=b1,b0 end
+local function pack(r,g,b)return floor(r*31/255+0.5)*2048+floor(g*63/255+0.5)*32+floor(b*31/255+0.5)end
+local hi,lo=pack(r1,g1,b1),pack(r0,g0,b0)
+if hi<lo then hi,lo=lo,hi end
+palette(hi,lo,false)
+local dr,dg,db=pr[1]-pr[0],pg[1]-pg[0],pb[1]-pb[0]
+local len=dr*dr+dg*dg+db*db
+local k=len>0 and 1/len or 0
+dst[c],dst[c+1],dst[c+2],dst[c+3]=band(hi,255),shr(hi,8),band(lo,255),shr(lo,8)
+for y=0,3 do
+local bits=0
+for x=0,3 do
+local o=px[y*4+x]
+local t=((img[o+2]-pr[0])*dr+(img[o+1]-pg[0])*dg+(img[o]-pb[0])*db)*k
+local i
+if t<1/6 then i=0 elseif t<0.5 then i=2 elseif t<5/6 then i=3 else i=1 end
+bits=bits+i*4^x
+end
+dst[c+4+y]=hi==lo and 0 or bits
+end
+if fmt==DXT3 then
+for i=0,7 do
+dst[p+i]=floor(img[px[i*2]+3]/17+0.5)+floor(img[px[i*2+1]+3]/17+0.5)*16
+end
+elseif fmt==DXT5 then
+local a0,a1=0,255
+for i=0,15 do local a=img[px[i]+3];a0,a1=max(a0,a),min(a1,a)end
+dst[p],dst[p+1]=a0,a1
+for half=0,1 do
+local bits=0
+if a0>a1 then
+for i=0,7 do
+local s=floor((a0-img[px[half*8+i]+3])*7/(a0-a1)+0.5)
+bits=bits+(s==0 and 0 or s==7 and 1 or s+1)*8^i
+end
+end
+local q=p+2+half*3
+dst[q],dst[q+1],dst[q+2]=bits%256,floor(bits/256)%256,floor(bits/65536)
+end
+end
+end
+end
+local bufs={}
+local function scratch(name,n)
+local b=bufs[name]
+if not b or b.n<n then b={n=n,p=ffi.new('uint8_t[?]',n)};bufs[name]=b end
+return b.p
+end
+local function pitch(fmt,w,h)
+if fmt==A8 or fmt==X8 then return w*4,h end
+return max(1,w/4)*MP.FMT[fmt],max(1,h/4)
+end
+MP.pitch=pitch
+local function build(src,w,h,fmt,opaque)
+local raw=fmt==A8 or fmt==X8
+local total,lw,lh=0,w,h
+while lw>1 or lh>1 do
+lw,lh=max(1,lw/2),max(1,lh/2)
+local row,n=pitch(fmt,lw,lh)
+total=total+row*n
+end
+local out=ffi.new('uint8_t[?]',total)
+local img,alpha=src,fmt==A8
+if not raw then
+img=scratch('img',w*h*4)
+local row,n=pitch(fmt,w,h)
+for y=0,n-1 do
+if decodeRow(src,y*row,fmt,img,w,h,y,opaque)then alpha=true end
+if alpha and fmt==DXT1 then return nil end
+coroutine.yield()
+end
+end
+local at,cur=0,img
+local half=scratch('half',max(1,w/2)*max(1,h/2)*4)
+while w>1 or h>1 do
+local w2,h2=max(1,w/2),max(1,h/2)
+local mx,sx,sy,my=w>1 and 8 or 4,w>1 and 4 or 0,h>1 and w*4 or 0,h>1 and w*8 or w*4
+for y=0,h2-1 do
+local o=y*w2*4
+for x=0,w2-1 do
+local a=y*my+x*mx
+local b,c,d=a+sx,a+sy,a+sx+sy
+if alpha then
+local aa,ab,ac,ad=cur[a+3],cur[b+3],cur[c+3],cur[d+3]
+local s=aa+ab+ac+ad
+local qa,qb,qc,qd=aa+1,ab+1,ac+1,ad+1
+local k=1/(s+4)
+for i=0,2 do half[o+i]=(cur[a+i]*qa+cur[b+i]*qb+cur[c+i]*qc+cur[d+i]*qd)*k+0.5 end
+half[o+3]=s*0.1625+max(aa,ab,ac,ad)*0.35+0.5
+else
+for i=0,2 do half[o+i]=(cur[a+i]+cur[b+i]+cur[c+i]+cur[d+i]+2)/4 end
+half[o+3]=255
+end
+o=o+4
+end
+if y%8==7 then coroutine.yield()end
+end
+cur,w,h=half,w2,h2
+local row,n=pitch(fmt,w,h)
+if raw then ffi.copy(out+at,half,row*n)
+else
+for y=0,n-1 do
+encodeRow(half,w,h,y,fmt,out,at+y*row,alpha)
+if y%2==1 then coroutine.yield()end
+end
+end
+at=at+row*n
+end
+return out,total
+end
+MP.build=build
+local memory=HH.memory
+pcall(ffi.cdef,'int __stdcall ReadProcessMemory(void*, const void*, void*, unsigned long, unsigned long*);')
+pcall(ffi.cdef,'int __stdcall GlobalMemoryStatusEx(void*);')
+local POOL,EXT_OFFSET=0xC8800C,0xB4E9E0
+local MARK=0xA500
+local LINEAR,MIP=2,6
+local me=ffi.cast('void*',-1)
+local function ptr(v)return v>=0x10000 and v<0xFFFF0000 end
+local function peek(addr,buf,n)
+return ptr(addr)and ffi.C.ReadProcessMemory(me,ffi.cast('const void*',addr),buf,n,nil)~=0
+end
+local one=ffi.new('uint32_t[1]')
+local function u32at(addr)return peek(addr,one,4)and tonumber(one[0])or 0 end
+MP.u32=u32at
+local SIG={
+[2]='unsigned long(__stdcall*)(uint32_t)',
+[3]='long(__stdcall*)(uint32_t, uint32_t*)',
+[23]='long(__stdcall*)(uint32_t, unsigned int, unsigned int, unsigned int, unsigned long, uint32_t, uint32_t, uint32_t*, void*)',
+[13]='unsigned long(__stdcall*)(uint32_t)',
+[17]='long(__stdcall*)(uint32_t, unsigned int, uint32_t*)',
+[19]='long(__stdcall*)(uint32_t, unsigned int, int32_t*, const void*, unsigned long)',
+[20]='long(__stdcall*)(uint32_t, unsigned int)',
+}
+local known={}
+local function method(obj,i)
+local addr=u32at(u32at(obj)+i*4)
+if not ptr(addr)then error('объект Direct3D не читается')end
+local m=known[addr]
+if not m then m=ffi.cast(SIG[i],addr);known[addr]=m end
+return m
+end
+local function create(like,w,h,fmt)
+local out=ffi.new('uint32_t[1]')
+if method(like,3)(like,out)<0 or out[0]==0 then return nil end
+local dev=tonumber(out[0])
+out[0]=0
+local hr=method(dev,23)(dev,w,h,0,0,fmt,1,out,nil)
+method(dev,2)(dev)
+return hr>=0 and out[0]~=0 and tonumber(out[0])or nil
+end
+local desc,rect=ffi.new('uint32_t[8]'),ffi.new('int32_t[2]')
+local function same(d3d,w,h,fmt)
+return method(d3d,17)(d3d,0,desc)>=0 and desc[0]==fmt and desc[3]==1 and desc[6]==w and desc[7]==h
+end
+local function level(d3d,l,w,h,fmt,buf,at,write)
+local row,n=pitch(fmt,w,h)
+if method(d3d,19)(d3d,l,rect,nil,write and 0 or 0x10)<0 then return false end
+local step,bits=rect[0],rect[1]%4294967296
+local ok=step>=row and bits~=0
+if ok then
+local p=ffi.cast('uint8_t*',bits)
+for y=0,n-1 do
+if write then ffi.copy(p+y*step,buf+at+y*row,row)else ffi.copy(buf+at+y*row,p+y*step,row)end
+end
+end
+method(d3d,20)(d3d,l)
+return ok
+end
+local function hash(buf,n)
+local p=ffi.cast('const int32_t*',buf)
+local a,b=5381,0
+for i=0,n/4-1 do
+a=bit.tobit(bit.bxor(bit.rol(a,5),p[i])+0x1E3779B9)
+b=bit.tobit(bit.bxor(bit.rol(b,11),a))
+end
+return a..' '..b
+end
+local stat,statAt,low=ffi.new('uint32_t[16]'),-10,false
+local function roomy()
+local now=os.clock()
+if now-statAt>1 then
+statAt,stat[0]=now,64
+local ok,r=pcall(function()return ffi.C.GlobalMemoryStatusEx(stat)end)
+low=ok and r~=0 and stat[13]==0 and stat[12]<350*1048576
+end
+return not low
+end
+local tb,rb,eb,db=ffi.new('uint32_t[22]'),ffi.new('uint32_t[9]'),ffi.new('uint32_t[7]'),ffi.new('uint32_t[4]')
+local pool,objs,flags=ffi.new('uint32_t[3]'),ffi.new('uint32_t[3]'),ffi.new('uint8_t[1]')
+local bad,slot,link,dict,guard,skip={},0,0,0,0,0
+local cache,cached={},0
+local off,job=false,nil
+local function pow2(v)return v>=32 and v<=2048 and band(v,v-1)==0 end
+local function reject(c)bad[c.d3d]=c.raster end
+local function check(tex)
+local raster,filter=tonumber(tb[0]),band(tb[20],255)
+if tb[1]~=dict or not ptr(raster)or not peek(raster,rb,36)then return nil end
+local w,h,kind,format=tonumber(rb[3]),tonumber(rb[4]),band(rb[8],7),shr(rb[8],24)
+local mark=shr(tb[19],16)-MARK
+if band(format,0x80)==0 or mark<0 or mark>2 then mark=nil end
+if off then
+if mark and mark<2 and filter==MIP then memory.setuint8(tex+0x50,LINEAR)end
+return nil
+end
+if band(format,0x60)~=0 then return nil end
+if kind~=4 and kind~=0 then return nil end
+local ext=raster+u32at(EXT_OFFSET)
+if ext==raster or not peek(ext,eb,28)or not ptr(eb[0])then return nil end
+if band(shr(eb[2],8),255)~=0 then return nil end
+local d3d,fmt=tonumber(eb[0]),tonumber(eb[6])
+local c={tex=tex,raster=raster,ext=ext,d3d=d3d,w=w,h=h,fmt=fmt,dict=dict,slot=slot-1,
+opaque=fmt==DXT1 and band(eb[2],255)==0}
+local good=pow2(w)and pow2(h)and MP.FMT[fmt]and not(MP.FMT[fmt]==4 and w*h>1048576)
+if mark then
+if mark<2 and filter==LINEAR then memory.setuint8(tex+0x50,MIP)end
+return nil
+end
+if filter<LINEAR or filter>MIP then return nil end
+if bad[d3d]==raster then return nil end
+c.good,c.filter=good,filter
+if not good and method(d3d,13)(d3d)==1 then return nil end
+return c
+end
+local function find(deadline)
+while true do
+while link~=0 do
+if link==dict+8 or guard>2000 then link,skip=0,0;break end
+local tex=link-8
+if not peek(tex,tb,88)then link,skip=0,0;break end
+link,guard=tonumber(tb[2]),guard+1
+local c=guard>skip and check(tex)
+if c then return c end
+if guard>skip and HH.hpc()>deadline then return nil end
+end
+if slot==0 and not(peek(u32at(POOL),pool,12)and pool[2]>0 and pool[2]<200000)then return nil,true end
+if slot>=pool[2]then slot=0;return nil,true end
+local i=slot
+slot=slot+1
+if peek(pool[1]+i,flags,1)and flags[0]<128 and peek(pool[0]+i*12,objs,12)and ptr(objs[0])
+and peek(objs[0],db,16)and band(db[0],255)==6 then
+dict,link,guard=tonumber(objs[0]),tonumber(db[2]),0
+else skip=0 end
+if HH.hpc()>deadline then return nil end
+end
+end
+local function begin(c)
+local levels=method(c.d3d,13)(c.d3d)
+local function mark(i)
+memory.setuint8(c.raster+0x23,bor(shr(u32at(c.raster+0x20),24),0x80))
+memory.setuint8(c.tex+0x4E,i)
+memory.setuint8(c.tex+0x4F,shr(MARK,8))
+end
+c.mark=mark
+if levels>1 then
+local used=c.filter==MIP
+if not used then memory.setuint8(c.tex+0x50,MIP)end
+return mark(used and 2 or 1)
+end
+if not same(c.d3d,c.w,c.h,c.fmt)then
+return reject(c)
+end
+local row,n=pitch(c.fmt,c.w,c.h)
+c.size=row*n
+c.src=scratch('src',c.size)
+if not level(c.d3d,0,c.w,c.h,c.fmt,c.src,0)then return reject(c)end
+c.hash=hash(c.src,c.size)
+c.key=c.w..'x'..c.h..' '..c.fmt..(c.opaque and' o 'or' ')..c.hash
+c.out=cache[c.key]
+if c.out==nil then c.co=coroutine.create(build)end
+return true
+end
+local function alive(c)
+if not(peek(pool[0]+c.slot*12,objs,12)and objs[0]==c.dict and peek(c.tex,tb,88)and tb[0]==c.raster and tb[1]==c.dict and peek(c.ext,eb,28)and eb[0]==c.d3d)then return false end
+if not c.slow then return true end
+local now=scratch('now',c.size)
+return same(c.d3d,c.w,c.h,c.fmt)and level(c.d3d,0,c.w,c.h,c.fmt,now,0)and hash(now,c.size)==c.hash
+end
+local function finish(c)
+if not alive(c)then return end
+local d3d,n=create(c.d3d,c.w,c.h,c.fmt),1
+if not d3d then low=true;statAt=os.clock()+10;return end
+local w,h,at=c.w,c.h,0
+local ok=level(d3d,0,w,h,c.fmt,c.src,0,true)
+while ok and(w>1 or h>1)do
+w,h=max(1,w/2),max(1,h/2)
+ok=level(d3d,n,w,h,c.fmt,c.out,at,true)
+local row,lines=pitch(c.fmt,w,h)
+at,n=at+row*lines,n+1
+end
+if not ok or method(d3d,13)(d3d)~=n then
+method(d3d,2)(d3d)
+return reject(c)
+end
+memory.setuint32(c.ext,d3d)
+memory.setuint8(c.tex+0x50,MIP)
+c.mark(0)
+method(c.d3d,2)(c.d3d)
+end
+local function step(c,deadline)
+while c.out==nil do
+local ok,out,size=coroutine.resume(c.co,c.src,c.w,c.h,c.fmt,c.opaque)
+if not ok then error(out,0)end
+if coroutine.status(c.co)=='dead'then
+c.out=out or false
+if cached>24*1048576 then cache,cached={},0 end
+cache[c.key],cached=c.out,cached+(size or 0)
+elseif HH.hpc()>deadline then c.slow=true;return false end
+end
+if c.out then finish(c)else reject(c)end
+return true
+end
+local nextPass,passes=0,0
+local function work()
+local on=MP.on
+if on~=(MP.was or false)then
+MP.was,off,job,slot,link,skip,nextPass=on,not on,nil,0,0,0,0
+end
+if not on and not off then return end
+local deadline=HH.hpc()+0.001
+if os.clock()<nextPass then return end
+if link~=0 then slot,link,skip=slot-1,0,guard end
+repeat
+if job then
+if not step(job,deadline)then return end
+job=nil
+elseif on and not roomy()then return
+else
+local c,over=find(deadline)
+if c then
+if begin(c)then job=c end
+elseif over then
+off,nextPass,passes=false,os.clock()+0.5,passes+1
+if not job then bufs={}end
+if passes%600==0 then bad={}end
+return
+end
+end
+until HH.hpc()>deadline
+end
+MP.work=work
+end
+HH.MIPDEV={}
+function HH.MIPDEV.setup()
+local MD,MP,ffi,memory=HH.MIPDEV,HH.MIP,HH.ffi,HH.memory
+for _,d in ipairs({'void* __stdcall VirtualAlloc(void*, size_t, unsigned long, unsigned long);',
+'int __stdcall VirtualProtect(void*, size_t, unsigned long, unsigned long*);'})do pcall(ffi.cdef,d)end
+local GET,SET,DEVICE,CAPS=0x7F3550,0x7F3530,0xC97C28,0xC9BF6C
+local SSS=69
+local T_SET=ffi.typeof('long(__stdcall*)(uint32_t, unsigned long, int, unsigned long)')
+local T_GET=ffi.typeof('long(__stdcall*)(uint32_t, unsigned long, int, uint32_t*)')
+local peek32=MP.u32
+local get,set
+function MD.option(on)
+if not on and not MD.set then return end
+MD.set=on
+if not get then get,set=ffi.cast('int(__cdecl*)(void)',GET),ffi.cast('int(__cdecl*)(int)',SET)end
+local now=get()
+if MD.was==nil then MD.was=now end
+local want=on and 1 or MD.was
+if(now~=0)~=(want~=0)then set(want)end
+end
+local CODE='508b44241083f807741683f806743783f808745583f80a746a58ff2514111111ff0500111111837c24140075ecff0504111111833d1011'..
+'11110074ddc744241402000000ebd3833d101111110074ca833d2c1111110074c1837c24140275bac744241403000000ebb0ff05081111'..
+'11833d101111110074a1a12811111189442414eb96ff050c111111833d10111111007487a12c11111185c00f847affffff89442414e971'..
+'ffffff'
+local page
+local orig
+local D
+local function prepare()
+if page then return end
+local p=tonumber(ffi.cast('uintptr_t',ffi.C.VirtualAlloc(nil,4096,0x3000,0x40)))
+if p==0 then error('VirtualAlloc')end
+local bytes={}
+for h in CODE:gmatch('..')do bytes[#bytes+1]=tonumber(h,16)end
+local i=1
+while i<=#bytes do
+if bytes[i+1]==0x11 and bytes[i+2]==0x11 and bytes[i+3]==0x11 and bytes[i]<=0x2C then
+local v=p+bytes[i]
+for k=0,3 do bytes[i+k]=math.floor(v/256^k)%256 end
+i=i+4
+else i=i+1 end
+end
+local out=ffi.cast('uint8_t*',p)
+for k=1,#bytes do out[0x100+k-1]=bytes[k]end
+D=ffi.cast('uint32_t*',p)
+page=p
+end
+local function device()
+local dev=peek32(DEVICE)
+return dev>=0x10000 and peek32(dev)>=0x10000 and dev or nil
+end
+local function slot(dev,i)return peek32(dev)+i*4 end
+local old=ffi.new('unsigned long[1]')
+local function write(addr,v)
+local p=ffi.cast('void*',addr)
+if ffi.C.VirtualProtect(p,4,0x40,old)==0 then error('VirtualProtect')end
+ffi.cast('uint32_t*',addr)[0]=v
+ffi.C.VirtualProtect(p,4,old[0],old)
+end
+local vtable
+local function hook(dev)
+local stub,now,vt=page+0x100,peek32(slot(dev,SSS)),peek32(dev)
+if vt~=vtable then orig,vtable=nil,vt end
+if now==stub or orig and now~=orig then return false end
+local first=orig==nil
+orig,D[5]=now,now
+write(slot(dev,SSS),stub)
+return first
+end
+local function unhook(dev)
+if orig and peek32(slot(dev,SSS))==page+0x100 then write(slot(dev,SSS),orig)end
+end
+local function state(dev,s,t,v)
+ffi.cast(T_SET,peek32(slot(dev,SSS)))(dev,s,t,v)
+end
+local got=ffi.new('uint32_t[1]')
+local function read(dev,s,t)
+got[0]=0
+ffi.cast(T_GET,peek32(slot(dev,68)))(dev,s,t,got)
+return got[0]
+end
+local ONE,applied,at=ffi.new('float[1]'),nil,0
+function MD.force(on,sharp,aniso)
+local dev=device()
+if not dev then return end
+if on then
+prepare()
+D[4]=1
+local best=peek32(CAPS)
+best=best>=1 and best<=16 and best or 16
+ONE[0]=-(sharp or 0)
+D[10],D[11]=ffi.cast('uint32_t*',ONE)[0],aniso and best>1 and best or 0
+local key=tonumber(D[10])..' '..tonumber(D[11])
+if hook(dev)or applied~=key or os.clock()>at then
+applied,at=key,os.clock()+1
+for s=0,3 do
+if aniso then state(dev,s,10,best)end
+local now=read(dev,s,6)
+if now==2 and aniso then state(dev,s,6,2)elseif now==3 and not aniso then state(dev,s,6,2)end
+if read(dev,s,7)==0 then state(dev,s,7,2)end
+state(dev,s,8,0)
+end
+end
+elseif page and D[4]==1 then
+D[4],applied=0,nil
+for s=0,3 do
+if read(dev,s,6)==3 then state(dev,s,6,2)end
+state(dev,s,7,0);state(dev,s,8,0);state(dev,s,10,1)
+end
+unhook(dev)
+end
+end
+local SHARP,ANISO=0.5,true
+local rivalAt,rival=0,false
+local function other()
+if os.clock()<rivalAt then return rival end
+rivalAt,rival=os.clock()+2,false
+local ok,list=pcall(function()return script.list()end)
+for _,s in ipairs(ok and list or{})do
+local okn,name,dead=pcall(function()return s.name,s.dead end)
+if okn and not dead and name=='MipFix'then rival=true end
+end
+return rival
+end
+function MP.tick()
+if MP.dead then return end
+MP.on=HH.FPS.ok and HH.FPS.env.enabled[0]and HH.FPS.env.mipFix[0]and not other()or false
+if not MP.on and not MP.used then return end
+MP.used=true
+local ok,err=pcall(function()
+MP.work()
+MD.option(MP.on)
+MD.force(MP.on,SHARP,ANISO)
+end)
+if not ok then
+MP.dead=true
+pcall(MD.option,false)
+pcall(MD.force,false)
+print('[HirotoHelper] рябь на текстурах: '..tostring(err))
+end
+end
+function MP.shutdown(quitGame)
+if quitGame or not MP.used then return end
+pcall(MD.option,false)
+pcall(MD.force,false)
+end
+end
+HH.MIP.setup()
+HH.MIPDEV.setup()
 function HH.FPS.init()
 if not HH.FPS.ok then return end
 local E=HH.FPS.env
@@ -6910,13 +7593,56 @@ return true
 end
 return false
 end
+HH.MODS={{0x11,1,'Ctrl'},{0x12,2,'Alt'},{0x10,4,'Shift'}}
+HH.modAt={}
+function HH.modDown(vk)
+local at=HH.modAt[vk]
+if isKeyDown(vk)then return true end
+if not at then return false end
+if os.clock()-at>0.3 then HH.modAt[vk]=nil;return false end
+return true
+end
+function HH.modsNow(skip)
+local n=0
+for _,m in ipairs(HH.MODS)do if m[1]~=skip and HH.modDown(m[1])then n=n+m[2]end end
+return n
+end
+function HH.modsText(mods,sep)
+local s=''
+for _,m in ipairs(HH.MODS)do if bit.band(mods or 0,m[2])~=0 then s=s..m[3]..(sep or' + ')end end
+return s
+end
+function HH.bindText(f,sep)
+if not f or not f.bindCode then return nil end
+return HH.modsText(f.bindMods,sep)..HH.HirotoBindingName(f.bindCode)
+end
+function HH.ctxOk(f)
+if not f.ctx then return true end
+local inCar=isCharInAnyCar(PLAYER_PED)
+return not((f.ctx=='car'and not inCar)or(f.ctx=='foot'and inCar))
+end
+function HH.modsFit(f,held)
+local need,n=f.bindMods or 0,0
+if bit.band(held,need)~=need then return nil end
+for _,m in ipairs(HH.MODS)do if bit.band(need,m[2])~=0 then n=n+1 end end
+return n
+end
+function HH.bindBest(code)
+local held,best=HH.modsNow(code),0
+local function look(f)
+if f.bindCode~=code then return end
+local n=HH.modsFit(f,held)
+if n and n>best then best=n end
+end
+for _,f in ipairs(HH.features)do if f.bind and f.enabled[0]and HH.ctxOk(f)then look(f)end end
+look(HH.menuKey)
+return best,held
+end
+function HH.bindHit(f,best,held)return HH.modsFit(f,held)==best end
 local function featureHotkeyCallback(f)
 return function()
 if not f.enabled[0]or sampIsCursorActive()or sampIsChatInputActive()or sampIsDialogActive()then return end
-if f.ctx then
-local inCar=isCharInAnyCar(PLAYER_PED)
-if(f.ctx=='car'and not inCar)or(f.ctx=='foot'and inCar)then return end
-end
+if not HH.ctxOk(f)then return end
 if f.id=='wpline'then
 wplineTogglePoint()
 elseif f.id=='captrain'then
@@ -6958,26 +7684,29 @@ return string.format('0x%02X',code)
 end
 function HH.HirotoClearBinding(f)
 if not f then return end
-f.bindCode,f.mouseKey,f.mouseDown=nil,nil,false
+f.bindCode,f.mouseKey,f.mouseDown,f.bindMods=nil,nil,false,0
 ini.bindings[f.id]='{}'
+ini.bindings[f.id..'_mods']=nil
 ini.bindings[f.id..'_mouse']='{}'
 ini.bindings[f.id..'_cleared']=true
 dirty=true
 end
-function HH.HirotoSetUnifiedBinding(code)
+function HH.HirotoSetUnifiedBinding(code,mods)
 local f=HH.HirotoBindCapture
+mods=mods or 0
 if not f then return end
 if code==0x1B then
 HH.HirotoBindCapture=nil
 return
 end
-if code==0x08 then
+if code==0x08 and mods==0 then
 HH.HirotoClearBinding(f)
 HH.HirotoBindCapture=nil
 msg('Бинд «'..f.name..'» удалён.')
 return
 end
-f.bindCode=tonumber(code)
+f.bindCode,f.bindMods=tonumber(code),mods
+ini.bindings[f.id..'_mods']=mods>0 and mods or nil
 f.mouseDown=false
 if code==0x05 or code==0x06 then
 f.mouseKey=code
@@ -6997,11 +7726,13 @@ HH.menuKey={id='menu',name='Открытие меню',bindCode=0x71}
 function HH.menuKeyLoad()
 local f,b=HH.menuKey,ini.bindings
 local function code(raw)
+if raw==nil or raw==''then return nil end
 local ok,v=pcall(decodeJson,tostring(raw or''))
 return ok and type(v)=='table'and tonumber(v[1])or nil
 end
 f.mouseKey=code(b.menu_mouse)
 f.bindCode=f.mouseKey or code(b.menu)
+f.bindMods=f.bindCode and tonumber(b.menu_mods)or 0
 if not f.bindCode and b.menu_cleared~=true then f.bindCode=0x71 end
 end
 function HH.isTypingKey(code)
@@ -7009,21 +7740,21 @@ return code==0x20 or(code>=0x30 and code<=0x5A)or(code>=0x60 and code<=0x6F)or c
 end
 function HH.menuToggle(code)
 if sampIsChatInputActive()then return end
-if HH.isTypingKey(code)and(sampIsDialogActive()or(show and HH.wantText))then return end
+if HH.isTypingKey(code)and bit.band(HH.menuKey.bindMods or 0,3)==0 and(sampIsDialogActive()or(show and HH.wantText))then return end
 setShow(not show)
 end
 function HH.menuKeyClash(f)
 local code=f and f.bindCode
 if not code then return end
 if f~=HH.menuKey then
-if code==HH.menuKey.bindCode then msg('Внимание: на этой же клавише открывается меню хелпера.')end
+if code==HH.menuKey.bindCode and(f.bindMods or 0)==(HH.menuKey.bindMods or 0)then msg('Внимание: на этой же клавише открывается меню хелпера.')end
 return
 end
 for _,o in ipairs(HH.features)do
-if o.bind and o.bindCode==code then msg('Внимание: эта клавиша уже занята функцией «'..o.name..'».');return end
+if o.bind and o.bindCode==code and(o.bindMods or 0)==(f.bindMods or 0)then msg('Внимание: эта клавиша уже занята функцией «'..o.name..'».');return end
 end
 end
-function HH.menuKeyName()return HH.menuKey.bindCode and HH.HirotoBindingName(HH.menuKey.bindCode)or nil end
+function HH.menuKeyName()return HH.bindText(HH.menuKey)end
 local function initFeatureHotkeys()
 for _,f in ipairs(HH.features)do
 if f.bind then
@@ -7058,19 +7789,27 @@ elseif f.bindCode==0x05 or f.bindCode==0x06 then
 f.mouseKey=f.bindCode
 end
 f.mouseDown=false
+f.bindMods=f.bindCode and tonumber(ini.bindings[f.id..'_mods'])or 0
 end
 end
 end
 function HH.bindToggle(f,w,h,prefix)
 local active=HH.HirotoBindCapture==f
-local label=active and'Нажми клавишу'or not f.bindCode and'Назначить бинд'
-or(f.mouseKey and'Мышь: 'or'Клавиша: ')..HH.HirotoBindingName(f.bindCode)
+local label
+if active then
+local held=HH.modsNow()
+label=held>0 and HH.modsText(held)..'...'or'Нажми клавишу'
+elseif not f.bindCode then label='Назначить бинд'
+elseif(f.bindMods or 0)==0 then label=(f.mouseKey and'Мышь: 'or'Клавиша: ')..HH.HirotoBindingName(f.bindCode)
+else label=HH.bindText(f)end
+if imgui.CalcTextSize(label).x>w-D(10)then label=label:gsub(' %+ ','+')end
 if Button(label,w,h,active and'primary'or'bind',prefix..f.id)then
 active=not active
+HH.modWait=nil
 HH.HirotoBindCapture=active and f or nil
 end
 if active then HH.bindIdle=0 end
-hoverFx(active and'Backspace - убрать бинд, Esc - отмена'or nil)
+hoverFx(active and'Можно сочетанием: зажми Ctrl, Alt или Shift и нажми клавишу. Backspace - убрать бинд, Esc - отмена'or nil)
 return active
 end
 local function showFeatureBinding(f,p,w,h)
@@ -7101,7 +7840,9 @@ local tabs={
 {name='Главная',icon=1,sub='Сводка и быстрый старт'},
 {name='Функции',icon=2,sub='Выберите раздел функций'},
 {name='Настройки',icon=3,sub='Внешний вид, анимации и темы'},
+{name='Скины',icon=8,sub='Смена скина, его видишь только ты. Быстро открыть: /skins'},
 {name='Реконнект',icon=6,sub='Переподключение и вход на любой сервер'},
+{name='Журнал',icon=7,sub='Что поймал, когда и где'},
 {name='О скрипте',icon=5,sub='Описание скрипта и управление'},
 }
 function HH.chips(list,iw)
@@ -7198,7 +7939,7 @@ local function tabHome(w)
 Card('hero',w,0,function(iw)
 HH.heroTitle(iw)
 Dim('Многофункциональный помощник для Arizona RP с космическим интерфейсом.',iw)
-Dim('Быстрые бинды, работа с капчей, фаст-мап, экранные виджеты и тонкая настройка внешнего вида - всё в одном меню.',iw)
+Dim('Быстрые бинды, работа с капчей, фаст-мап, скины, экранные виджеты и тонкая настройка внешнего вида - всё в одном меню.',iw)
 imgui.Dummy(V2(1,D(4)))
 local bw=math.floor((iw-D(12))/2)
 if Button('Открыть функции',bw,D(40),'primary','home_feat')then goTab(2)end
@@ -7230,7 +7971,7 @@ imgui.Dummy(V2(1,D(2)))
 HH.step(1,'Включи нужные функции',
 'Во вкладке «Функции» переключи тумблер напротив модуля.',iw)
 HH.step(2,'Назначь клавишу',
-'Нажми «Назначить бинд», затем клавишу или боковую кнопку мыши. Backspace убирает бинд, Esc отменяет.',iw)
+'Нажми «Назначить бинд», затем клавишу, боковую кнопку мыши или сочетание вроде Ctrl + 1. Backspace убирает бинд, Esc отменяет.',iw)
 HH.step(3,'Настрой под себя',
 'Шестерёнка на карточке открывает параметры функции, а внешний вид и темы меняются во вкладке «Настройки».',iw)
 end)
@@ -7942,6 +8683,615 @@ end
 if shown==0 then Dim('Ничего не найдено.',iw)end
 end)
 end
+HH.J={list={},bad={},shown=60,page=1,period=4,kind=1,srv='',fails=false,h={}}
+HH.J.file=getWorkingDirectory()..'\\config\\HirotoHelper_journal.txt'
+function HH.J.setup()
+local J,KINDS=HH.J,{'house','biz','car'}
+local KNAME={house='Дом',biz='Бизнес',car='Транспорт'}
+local ORDER={'t','k','ok','why','id','name','srv','nick','cap','code','price','pa','sold','note'}
+local NUM={t=true,ok=true,cap=true,price=true,pa=true,sold=true}
+local L=HH.rlower
+local S={
+verify=HH.dec('требует верификации'),prop=HH.dec('имущество'),
+hnum=L(HH.dec('номер дома')),bnum=L(HH.dec('номер бизнеса')),
+}
+HH.sect('journal',{on=true,tries=false})
+ini.journal.fails,ini.journal.toast=nil,nil
+local function line(r)
+local o={}
+for _,k in ipairs(ORDER)do
+local v=r[k]
+if v~=nil and v~=''then
+o[#o+1]=k..'='..(NUM[k]and k~='cap'and string.format('%.0f',v)
+or tostring(v):gsub('\\','\\\\'):gsub('\r',''):gsub('\n','\\n'):gsub('\t',' '))
+end
+end
+return table.concat(o,'\t')
+end
+local function sort()
+for i,r in ipairs(J.list)do r.n=i end
+table.sort(J.list,function(a,b)if a.t~=b.t then return a.t>b.t end return a.n<b.n end)
+J.rev=(J.rev or 0)+1
+end
+local function exists(p)local f=io.open(p,'rb');if f then f:close();return true end return false end
+function J.load()
+J.list,J.bad={},{}
+local f=io.open(J.file,'rb')or io.open(J.file..'.bak','rb')
+if f then
+for s in f:lines()do
+s=s:gsub('[\r\n]+$','')
+local r={}
+for k,v in s:gmatch('(%w+)=([^\t]*)')do
+if NUM[k]then r[k]=tonumber(v)
+else r[k]=v:gsub('\\(.)',function(c)return c=='n'and'\n'or c end)end
+end
+if r.t and KNAME[r.k]then J.list[#J.list+1]=r elseif s~=''then J.bad[#J.bad+1]=s end
+end
+f:close()
+end
+local n=#J.list
+for i=1,math.floor(n/2)do J.list[i],J.list[n+1-i]=J.list[n+1-i],J.list[i]end
+sort()
+end
+function J.failSave()
+HH.toast('Журнал','Не удалось записать файл журнала. Проверьте, что папка moonloader\\config доступна для записи.','warn',10)
+end
+function J.save()
+local tmp,bak=J.file..'.tmp',J.file..'.bak'
+local f=io.open(tmp,'wb')
+if not f then J.failSave();return false end
+local o={}
+for i=#J.list,1,-1 do o[#o+1]=line(J.list[i])end
+for _,s in ipairs(J.bad)do o[#o+1]=s end
+local ok=f:write(table.concat(o,'\n'),#o>0 and'\n'or'')
+f:close()
+if not ok then os.remove(tmp);J.failSave();return false end
+if exists(J.file)then os.remove(bak);os.rename(J.file,bak)end
+if not os.rename(tmp,J.file)then J.failSave();return false end
+return true
+end
+function J.add(r)
+table.insert(J.list,1,r)
+sort()
+local f=io.open(J.file,'ab')
+if not f then J.failSave();return end
+f:write(line(r),'\n');f:close()
+end
+local function idOf(s)
+local v=s:match(S.hnum..'[^%d\r\n]*(%d+)')
+if v then return v,'house'end
+v=s:match(S.bnum..'[^%d\r\n]*(%d+)')
+if v then return v,'biz'end
+end
+local function nearId(kind)
+if kind=='car'or not sampIs3dTextDefined or not sampGet3dTextInfoById then return nil end
+local x,y,z=getCharCoordinates(PLAYER_PED)
+local best,bd
+for i=0,2047 do
+if sampIs3dTextDefined(i)then
+local text,_,tx,ty,tz=sampGet3dTextInfoById(i)
+if type(text)=='string'and tx then
+local d=(tx-x)^2+(ty-y)^2+(tz-z)^2
+if d<100 and(not bd or d<bd)then
+local s=L((text:gsub('{%x%x%x%x%x%x}','')))
+local id,k=idOf(s)
+if id and k==kind then best,bd=id,d end
+end
+end
+end
+end
+return best
+end
+local function carName()
+if not isCharInAnyCar(PLAYER_PED)then return nil end
+local m=getCarModel(storeCarCharIsInNoSave(PLAYER_PED))
+local ok,name=pcall(function()return getGxtText(getNameOfVehicleModel(m))end)
+if ok and type(name)=='string'and name:find('^[%w%-%. ]+$')then return name end
+return'модель '..tostring(m)
+end
+local function server()
+local s=HH.rcCurrent()
+if s then return s.name end
+local ok,t=pcall(sampGetCurrentServerName)
+t=ok and t and u8(tostring(t))or''
+return(t:match('|%s*([^|]-)%s*|')or t:match('|%s*([^|]-)%s*$')or t):sub(1,40)
+end
+local function new(kind,ok)
+local c=HH.capTime()
+return{t=os.time(),k=kind,ok=ok and 1 or 0,srv=server(),nick=HH.playerName()or'',
+cap=c and string.format('%.3f',c)+0 or nil,
+code=c and tostring(HH.cap.input or''):gsub('[^%w]','')or nil}
+end
+function J.onBuy(kind)
+if not ini.journal.on then return end
+if J.pend then J.finish()end
+local r=new(kind,true)
+if kind=='car'then r.name=carName()end
+J.add(r)
+J.pend={r=r,at=os.clock(),near=nearId(kind)}
+end
+function J.onFail(kind,why)
+if not ini.journal.on or not ini.journal.tries or not HH.capTime()then return end
+if os.clock()-(J.failAt or-10)<1 then return end
+J.failAt=os.clock()
+local id
+if kind then id=nearId(kind)
+else
+for _,k in ipairs({'house','biz'})do id=nearId(k);if id then kind=k;break end end
+end
+local r=new(kind or'house',false)
+r.why,r.id=why,id and tostring(id)or nil
+if not kind then r.name='Имущество'end
+J.add(r)
+end
+function J.onChat(color,text)
+local p=J.pend
+if not p or not text:find(S.verify,1,true)then return end
+local s=text:gsub('{%x%x%x%x%x%x}','')
+local _,a=s:find(S.prop,1,true)
+local b=s:find(S.verify,1,true)
+if not a or b<=a then return end
+s=u8((s:sub(a+1,b-1):gsub('^[%s\'"\171]+',''):gsub('[%s\'"\187]+$','')))
+if s==''then return end
+local id=s:match('№%s*(%d+)')or s:match('(%d+)%s*$')
+p.r.id=id
+local name=id and s:gsub('%s*№%s*'..id,''):gsub('%s+$','')or s
+if name~=''and name~=KNAME[p.r.k]then p.r.name=name end
+end
+function J.finish()
+local p=J.pend
+J.pend=nil
+local r=p.r
+if not r.id and p.near then r.id=tostring(p.near)end
+J.rev=J.rev+1
+J.save()
+end
+function J.tick()
+if J.pend and os.clock()-J.pend.at>4 then J.finish()end
+end
+function J.title(r)
+local n=(r.name and r.name~='')and r.name or KNAME[r.k]
+return r.id and r.id~=''and(n..' №'..r.id)or n
+end
+function J.why(r)return r.why=='code'and'неверная капча'or'опередили'end
+function J.copyText(r)
+local o={J.title(r)}
+if(r.srv or'')~=''then o[#o+1]=r.srv end
+o[#o+1]=os.date('%d.%m.%Y %H:%M',r.t)
+if r.ok~=1 then o[#o+1]=J.why(r)end
+if r.cap then o[#o+1]=string.format('капча %.3f',r.cap)end
+return table.concat(o,' | ')
+end
+function J.copy(text)
+if not pcall(imgui.SetClipboardText,text)then pcall(setClipboardText,u8:decode(text))end
+end
+function J.calc()
+local key=table.concat({J.rev,J.period,J.kind,J.srv,tostring(J.fails),J.q or'',os.date('%d')},'|')
+if J.key==key then return J.out end
+local d=os.date('*t')
+local day=os.time{year=d.year,month=d.month,day=d.day,hour=0}
+local from=({day,day-6*86400,day-29*86400,0})[J.period]
+local o={rows={},n=0,capS=0,capN=0,tries=0,best=0,servers={}}
+local days,seen={},{}
+local q=J.q or''
+local function fits(r)
+if q==''then return true end
+local s=L(u8:decode(table.concat({J.title(r),r.srv or'',r.nick or'',r.note or''},' ')))
+return s:find(q,1,true)~=nil
+end
+for _,r in ipairs(J.list)do
+if(r.srv or'')~=''and not seen[r.srv]then seen[r.srv]=true;o.servers[#o.servers+1]=r.srv end
+if r.t>=from and(J.kind==1 or r.k==KINDS[J.kind-1])and(J.srv==''or r.srv==J.srv)and fits(r)then
+o.tries=o.tries+1
+if r.ok==1 then
+o.n=o.n+1
+if r.cap then o.capS,o.capN=o.capS+r.cap,o.capN+1 end
+local k=os.date('%d.%m.%y',r.t)
+days[k]=(days[k]or 0)+1
+if days[k]>o.best then o.best,o.bestDay=days[k],k end
+end
+if r.ok==1 or J.fails then o.rows[#o.rows+1]=r end
+end
+end
+table.sort(o.servers)
+J.key,J.out=key,o
+return o
+end
+local function icon(dl,k,cx,cy,col,h)
+if k=='house'then
+dl:AddTriangleFilled(V2(cx-h,cy),V2(cx,cy-h),V2(cx+h,cy),col)
+dl:AddRectFilled(V2(cx-h*0.65,cy),V2(cx+h*0.65,cy+h*0.85),col,1)
+elseif k=='biz'then
+dl:AddRect(V2(cx-h*0.4,cy-h*0.85),V2(cx+h*0.4,cy),col,2,RC_ALL,2)
+dl:AddRectFilled(V2(cx-h,cy-h*0.45),V2(cx+h,cy+h*0.8),col,3)
+else
+dl:AddRectFilled(V2(cx-h*0.6,cy-h*0.7),V2(cx+h*0.6,cy),col,3)
+dl:AddRectFilled(V2(cx-h,cy-h*0.15),V2(cx+h,cy+h*0.45),col,3)
+dl:AddCircleFilled(V2(cx-h*0.55,cy+h*0.5),h*0.3,col,12)
+dl:AddCircleFilled(V2(cx+h*0.55,cy+h*0.5),h*0.3,col,12)
+end
+end
+local function buf(k,text)
+text=tostring(text or'')
+while#text>90 do text=text:gsub('[%z\1-\127\194-\244][\128-\191]*$','')end
+local b=J.h[k]
+if not b then b=imgui.new.char[96]();J.h[k]=b end
+HH.ffi.fill(b,96,0)
+HH.ffi.copy(b,text,#text)
+end
+local function val(k)return(HH.ffi.string(J.h[k]):gsub('^%s+',''):gsub('%s+$',''))end
+local NOTE=1024
+function J.setNote(text)
+text=tostring(text or'')
+while#text>NOTE-8 do text=text:gsub('[%z\1-\127\194-\244][\128-\191]*$','')end
+J.nb=J.nb or imgui.new.char[NOTE]()
+HH.ffi.fill(J.nb,NOTE,0)
+HH.ffi.copy(J.nb,text,#text)
+end
+local function getNote()
+local v=HH.ffi.string(J.nb):gsub('\r',''):gsub('^%s+',''):gsub('%s+$','')
+return v~=''and v or nil
+end
+function J.openNote(r)
+if J.edit==r and J.noteOnly then J.edit=nil;return end
+J.edit,J.isNew,J.noteOnly,J.err=r,false,true,nil
+J.setNote(r.note)
+J.focus=true
+end
+function J.saveNote()
+J.edit.note=getNote()
+J.edit=nil
+J.rev=J.rev+1
+J.save()
+end
+local function noteInput(w)
+HH.pushFrame()
+if J.focus then imgui.SetKeyboardFocusHere(0);J.focus=nil end
+imgui.InputTextMultiline('##jnote',J.nb,NOTE-1,V2(w,D(78)))
+HH.popFrame()
+end
+function J.open(r)
+if J.edit==r and r and not J.noteOnly then J.edit=nil;return end
+J.noteOnly=false
+local isNew=not r
+r=r or{t=os.time(),k='house',ok=1,srv=server()}
+J.edit,J.isNew,J.err,J.ek,J.delAt=r,isNew,nil,r.k,nil
+buf('id',r.id);buf('name',r.name);buf('srv',r.srv);J.setNote(r.note)
+buf('t',os.date('%d.%m.%Y %H:%M',r.t))
+end
+function J.apply()
+local r=J.edit
+local d,m,y,h,mi=val('t'):match('^(%d+)%.(%d+)%.(%d%d%d%d)%s+(%d+):(%d+)$')
+local t=d and tonumber(m)>=1 and tonumber(m)<=12 and tonumber(d)>=1 and tonumber(d)<=31
+and tonumber(h)<24 and tonumber(mi)<60 and tonumber(y)>=2000 and tonumber(y)<2038
+and os.time{year=tonumber(y),month=tonumber(m),day=tonumber(d),hour=tonumber(h),min=tonumber(mi)}
+if not t then J.err='Дата пишется так: 17.12.2026 22:00';return end
+if os.date('%d.%m.%Y %H:%M',r.t)~=os.date('%d.%m.%Y %H:%M',t)then r.t=t end
+r.k=J.ek
+r.note=getNote()
+for _,k in ipairs({'id','name','srv'})do local v=val(k);r[k]=v~=''and v or nil end
+if r.id then r.id=r.id:gsub('^№%s*','')end
+if J.isNew then table.insert(J.list,1,r)end
+J.edit=nil
+sort();J.save()
+end
+function J.remove(r)
+for i,x in ipairs(J.list)do if x==r then table.remove(J.list,i);break end end
+if J.pend and J.pend.r==r then J.pend=nil end
+J.edit=nil
+sort();J.save()
+end
+local function field(label,k)HH.row(label..'##j'..k,D(170),function(fw)HH.input('##jf'..k,J.h[k],91,fw)end)end
+function J.editor(iw)
+local dl=imgui.GetWindowDrawList()
+local p=imgui.GetCursorScreenPos()
+local pad,h=D(14),J.eh or D(230)
+dl:AddRectFilled(p,V2(p.x+iw,p.y+h),u32(lerpColor(T.bg,T.accent,0.10),0.85),rad())
+imgui.SetCursorScreenPos(V2(p.x+pad,p.y+pad))
+imgui.BeginGroup();depth.group=depth.group+1
+local prevW,w=HH.curW,iw-pad*2
+HH.curW=w
+local bw,gp=D(116),D(8)
+if J.noteOnly then
+Dim('Заметка: '..J.title(J.edit):gsub('%%','%%%%'),w)
+noteInput(w)
+if Button('Сохранить',bw,D(32),'primary','jnsave')then J.saveNote()end
+imgui.SameLine(0,gp)
+if Button('Отмена',bw,D(32),'secondary','jncancel')then J.edit=nil end
+else
+local at=J.ek=='house'and 1 or J.ek=='biz'and 2 or 3
+J.ek=KINDS[HH.segTabs({'Дом','Бизнес','Транспорт'},at,w,'jek',D(30))]
+HH.gap(2)
+HH.cols2(function()field('Номер','id');field('Название','name')end,
+function()field('Сервер','srv');field('Дата','t')end)
+local r=J.edit
+if r.cap then Dim(string.format('Капча: %.3f сек.',r.cap)..((r.code or'')~=''and(' ['..r.code..']')or''),w)end
+Dim('Заметка',w)
+noteInput(w)
+if J.err then pushText(RED);imgui.Text(J.err);popText()end
+if Button(J.isNew and'Добавить'or'Сохранить',bw,D(32),'primary','jsave')then J.apply()end
+imgui.SameLine(0,gp)
+if Button('Отмена',bw,D(32),'secondary','jcancel')then J.edit=nil end
+if J.edit and not J.isNew then
+imgui.SameLine(0,gp)
+local armed=J.delAt and os.clock()-J.delAt<3
+if Button(armed and'Точно?'or'Удалить',bw,D(32),armed and'danger'or'secondary','jdel')then
+if armed then J.remove(J.edit)else J.delAt=os.clock()end
+end
+end
+end
+HH.curW=prevW
+imgui.EndGroup();depth.group=depth.group-1
+J.eh=imgui.GetItemRectSize().y+pad*2
+imgui.SetCursorScreenPos(p)
+imgui.Dummy(V2(iw,h))
+end
+function J.row(r,i,iw)
+local p=imgui.GetCursorScreenPos()
+local h=D(52)
+local wy,wh=imgui.GetWindowPos().y,imgui.GetWindowSize().y
+if p.y>wy+wh or p.y+h<wy then imgui.Dummy(V2(iw,h));return end
+local dl=imgui.GetWindowDrawList()
+local lh,open,got=imgui.GetTextLineHeight(),J.edit==r,r.ok==1
+dl:AddRectFilled(p,V2(p.x+iw,p.y+h),u32(lerpColor(T.bg,T.accent,open and 0.16 or 0.06),0.75),rad())
+icon(dl,r.k,p.x+D(24),p.y+h/2,u32(got and T.accent2 or T.dim),D(9))
+local y1,y2=p.y+h/2-lh-D(1),p.y+h/2+D(1)
+local bh=D(32)
+local x2=p.x+iw-D(8)-bh*3-D(16)
+local cap=r.cap and string.format('капча %.3f',r.cap)
+local rw=math.max(cap and imgui.CalcTextSize(cap).x or 0,not got and imgui.CalcTextSize(J.why(r)).x or 0)
+if not got then dl:AddText(V2(x2-D(14)-imgui.CalcTextSize(J.why(r)).x,cap and y1 or p.y+(h-lh)/2),u32(RED),J.why(r))end
+if cap then
+dl:AddText(V2(x2-D(14)-imgui.CalcTextSize(cap).x,got and p.y+(h-lh)/2 or y2),u32(got and T.text or T.dim),cap)
+end
+local tx=p.x+D(48)
+dl:PushClipRect(V2(tx,p.y),V2(math.max(tx,x2-D(28)-rw),p.y+h),true)
+local title=J.title(r)
+dl:AddText(V2(tx,y1),u32(got and T.text or T.dim),title)
+local sub=os.date('%d.%m.%Y %H:%M',r.t)
+if(r.srv or'')~=''then sub=sub..'   '..r.srv end
+if(r.nick or'')~=''then sub=sub..'   '..r.nick end
+dl:AddText(V2(tx,y2),u32(T.dim),sub)
+dl:PopClipRect()
+for b=1,3 do
+imgui.SetCursorScreenPos(V2(x2+(b-1)*(bh+D(8)),p.y+(h-bh)/2))
+local g=imgui.GetCursorScreenPos()
+if imgui.InvisibleButton('##jb'..b..'_'..i,V2(bh,bh))then
+if b==1 then J.copy(J.copyText(r));J.copied,J.copiedAt=r,os.clock()
+elseif b==2 then J.open(r)else J.openNote(r)end
+end
+local done=b==1 and J.copied==r and os.clock()-J.copiedAt<2
+local act=open and(b==2 and not J.noteOnly or b==3 and J.noteOnly)
+hoverFx(b==1 and(done and'Скопировано'or'Скопировать строкой')or b==2 and'Изменить'or'Заметка')
+local hv=animate('jb'..b..i,(imgui.IsItemHovered()or act)and 1 or 0,16)
+dl:AddRectFilled(g,V2(g.x+bh,g.y+bh),u32(lerpColor(T.card,T.accent,0.10+0.30*hv)),rad())
+local cx,cy,c,s=g.x+bh/2,g.y+bh/2,u32(done and GREEN or lerpColor(T.dim,WHITE,hv)),bh*0.2
+if b==2 then drawIcon(3,dl,cx,cy,c,bh*0.26)
+elseif b==3 then
+if(r.note or'')~=''and hv<0.5 then c=u32(T.accent2)end
+dl:AddLine(V2(cx-s*0.7,cy+s*0.7),V2(cx+s*0.9,cy-s*0.9),c,D(4))
+dl:AddTriangleFilled(V2(cx-s*1.3,cy+s*1.3),V2(cx-s*1.1,cy+s*0.3),V2(cx-s*0.3,cy+s*1.1),c)
+elseif done then
+dl:AddLine(V2(cx-s,cy),V2(cx-s*0.2,cy+s*0.8),c,2)
+dl:AddLine(V2(cx-s*0.2,cy+s*0.8),V2(cx+s*1.1,cy-s*0.8),c,2)
+else
+dl:AddRect(V2(cx-s*1.2,cy-s*1.2),V2(cx+s*0.5,cy+s*0.6),c,2,RC_ALL,1.5)
+dl:AddRectFilled(V2(cx-s*0.5,cy-s*0.5),V2(cx+s*1.2,cy+s*1.3),c,2)
+end
+end
+imgui.SetCursorScreenPos(p)
+imgui.Dummy(V2(iw,h))
+end
+function J.noteRow(r,iw)
+local p=imgui.GetCursorScreenPos()
+local pad=D(12)
+local tw=iw-D(48)-pad
+local h=imgui.CalcTextSize(r.note,nil,false,tw).y
+imgui.GetWindowDrawList():AddRectFilled(V2(p.x+D(36),p.y),V2(p.x+D(39),p.y+h),u32(T.accent,0.7),D(2))
+imgui.SetCursorScreenPos(V2(p.x+D(48),p.y))
+Dim((r.note:gsub('%%','%%%%')),tw)
+imgui.SetCursorScreenPos(p)
+imgui.Dummy(V2(iw,h+D(4)))
+end
+function J.tiles(o,iw)
+local items={
+{'Поймано',tostring(o.n)},
+{'Средняя капча',o.capN>0 and string.format('%.3f',o.capS/o.capN)or'-'},
+{o.best>0 and('Лучший день '..o.bestDay:sub(1,5))or'Лучший день',o.best>0 and tostring(o.best)or'-'},
+}
+local dl,start,gp=imgui.GetWindowDrawList(),imgui.GetCursorScreenPos(),D(8)
+local tw,th=(iw-gp*2)/3,D(60)
+for i,it in ipairs(items)do
+local a=V2(start.x+(i-1)*(tw+gp),start.y)
+dl:AddRectFilled(a,V2(a.x+tw,a.y+th),u32(lerpColor(T.bg,T.accent,0.10),0.9),rad())
+dl:AddRect(a,V2(a.x+tw,a.y+th),u32(T.accent,0.28),rad(),RC_ALL,1)
+pushFont(fonts.h)
+local vs=imgui.CalcTextSize(it[2])
+dl:AddText(V2(a.x+(tw-vs.x)/2,a.y+D(8)),u32(T.text),it[2])
+popFont(fonts.h)
+local ls=imgui.CalcTextSize(it[1])
+dl:AddText(V2(a.x+(tw-ls.x)/2,a.y+th-ls.y-D(7)),u32(T.dim),it[1])
+end
+imgui.Dummy(V2(iw,th))
+local s={}
+if o.tries>o.n then s[1]=string.format('Попыток: %d, удачных: %.0f%%',o.tries,o.n*100/o.tries)end
+if#s>0 then
+local line=(table.concat(s,'.  ')..'.'):gsub('%%','%%%%')
+Dim(line,iw)
+end
+end
+local function combo(id,list,cur,w)
+local fh=math.max(imgui.GetFrameHeight(),D(30))
+local p,dl=imgui.GetCursorScreenPos(),imgui.GetWindowDrawList()
+if imgui.InvisibleButton('##'..id,V2(w,fh))then imgui.OpenPopup('##pp'..id)end
+hoverFx()
+local opened=imgui.IsPopupOpen('##pp'..id)
+local hv=animate('cb'..id,(imgui.IsItemHovered()or opened)and 1 or 0,14)
+dl:AddRectFilled(p,V2(p.x+w,p.y+fh),u32(lerpColor(T.card,T.accent,0.08+0.16*hv)),rad())
+dl:AddRect(p,V2(p.x+w,p.y+fh),u32(T.accent,0.30+0.45*hv),rad(),RC_ALL,1)
+local lh=imgui.GetTextLineHeight()
+dl:PushClipRect(p,V2(p.x+w-D(28),p.y+fh),true)
+dl:AddText(V2(p.x+D(12),p.y+(fh-lh)/2),u32(T.text),list[cur]or list[1])
+dl:PopClipRect()
+local cx,cy,s=p.x+w-D(16),p.y+fh/2,D(4)*(opened and-1 or 1)
+local ac=u32(lerpColor(T.dim,WHITE,hv))
+dl:AddLine(V2(cx-D(4),cy-s/2),V2(cx,cy+s/2),ac,2)
+dl:AddLine(V2(cx,cy+s/2),V2(cx+D(4),cy-s/2),ac,2)
+if not opened then return cur end
+local ih,pad,gp=D(30),D(6),D(2)
+local n=math.min(#list,8)
+local ph=n*ih+(n-1)*gp+pad*2
+local disp=imgui.GetIO().DisplaySize
+local y=p.y+fh+D(4)
+if y+ph>disp.y then y=math.max(0,p.y-ph-D(4))end
+imgui.SetNextWindowPos(V2(p.x,y))
+imgui.SetNextWindowSize(V2(w,ph))
+imgui.PushStyleVarVec2(imgui.StyleVar.WindowPadding,V2(pad,pad))
+imgui.PushStyleVarVec2(imgui.StyleVar.ItemSpacing,V2(0,gp))
+imgui.PushStyleVarFloat(imgui.StyleVar.PopupRounding,rad())
+imgui.PushStyleVarFloat(imgui.StyleVar.PopupBorderSize,1)
+imgui.PushStyleVarFloat(imgui.StyleVar.ScrollbarSize,D(6))
+depth.alpha=depth.alpha+5
+imgui.PushStyleColor(imgui.Col.PopupBg,v4(lerpColor(T.bg,T.panel,0.6),0.99))
+imgui.PushStyleColor(imgui.Col.Border,v4(T.accent,0.55))
+depth.col=depth.col+2
+if imgui.BeginPopup('##pp'..id,imgui.WindowFlags.NoMove)then
+local pl,iw=imgui.GetWindowDrawList(),imgui.GetContentRegionAvail().x
+for i,name in ipairs(list)do
+local a=imgui.GetCursorScreenPos()
+if imgui.InvisibleButton('##'..id..'i'..i,V2(iw,ih))then cur=i;imgui.CloseCurrentPopup()end
+hoverFx()
+local on=i==cur
+local h=animate('cbi'..id..i,imgui.IsItemHovered()and 1 or 0,18)
+local k=math.max(on and 0.34 or 0,h*0.22)
+if k>0.01 then
+pl:AddRectFilled(a,V2(a.x+iw,a.y+ih),u32(T.accent,k),rad())
+end
+pl:AddText(V2(a.x+D(10),a.y+(ih-lh)/2),u32(on and WHITE or lerpColor(T.dim,T.text,0.45+0.55*h)),name)
+if on then
+local x,yy,q=a.x+iw-D(16),a.y+ih/2,D(4)
+pl:AddLine(V2(x-q,yy),V2(x-q*0.2,yy+q*0.8),u32(T.accent2),2)
+pl:AddLine(V2(x-q*0.2,yy+q*0.8),V2(x+q*1.2,yy-q*0.8),u32(T.accent2),2)
+end
+end
+imgui.EndPopup()
+end
+imgui.PopStyleColor(2);depth.col=depth.col-2
+imgui.PopStyleVar(5);depth.alpha=depth.alpha-5
+return cur
+end
+function J.anyFail()
+if J.failRev~=J.rev then
+J.failRev,J.hasFail=J.rev,false
+for _,r in ipairs(J.list)do if r.ok~=1 then J.hasFail=true;break end end
+end
+return J.hasFail
+end
+function J.filters(o,iw)
+local p,k,sv,fl=J.period,J.kind,J.srv,J.fails
+local gp=D(8)
+local tries=ini.journal.tries or J.anyFail()
+if not tries then J.fails=false end
+local cols=tries and 4 or 3
+local w=math.floor((iw-gp*(cols-1))/cols)
+J.period=combo('jper',{'Сегодня','7 дней','30 дней','Всё время'},J.period,w)
+imgui.SameLine(0,gp)
+J.kind=combo('jkind',{'Всё имущество','Дома','Бизнесы','Транспорт'},J.kind,w)
+imgui.SameLine(0,gp)
+local list,cur={'Все серверы'},1
+for i,n in ipairs(o.servers)do list[i+1]=n;if n==J.srv then cur=i+1 end end
+cur=combo('jsrv',list,cur,w)
+J.srv=cur>1 and list[cur]or''
+if tries then
+imgui.SameLine(0,gp)
+if Button(J.fails and'Неудачи: видны'or'Неудачи: скрыты',w,math.max(imgui.GetFrameHeight(),D(30)),J.fails and'primary'or'secondary','jfails')then
+J.fails=not J.fails
+end
+end
+if p~=J.period or k~=J.kind or sv~=J.srv or fl~=J.fails then J.shown=60;J.edit=nil end
+end
+function J.settings(w)
+Card('j_set',w,0,function(iw)
+local prevW,c=HH.curW,ini.journal
+HH.curW=iw
+pushFont(fonts.h);imgui.Text('Запись');popFont(fonts.h)
+HH.chk('Вести журнал',c,'on')
+HH.chk('Записывать неудачные попытки',c,'tries')
+HH.note('Журнал хранится только на вашем компьютере, файл HirotoHelper_journal.txt в папке moonloader\\config.')
+HH.curW=prevW
+end)
+Card('j_files',w,0,function(iw)
+pushFont(fonts.h);imgui.Text('Данные');popFont(fonts.h)
+local bw=math.floor((iw-D(10))/2)
+local done=J.allAt and os.clock()-J.allAt<2
+if Button(done and'Скопировано'or'Скопировать весь журнал',bw,D(34),'secondary','jall')then
+local o={}
+for _,r in ipairs(J.list)do o[#o+1]=J.copyText(r)end
+J.copy(table.concat(o,'\n'));J.allAt=os.clock()
+end
+imgui.SameLine(0,D(10))
+local armed=J.clrAt and os.clock()-J.clrAt<3
+if Button(armed and'Точно удалить всё?'or'Очистить журнал',bw,D(34),'danger','jclr')then
+if armed then J.list,J.bad,J.pend,J.edit,J.clrAt={},{},nil,nil,nil;sort();J.save()
+else J.clrAt=os.clock()end
+end
+Dim('Перед очисткой остаётся копия: HirotoHelper_journal.txt.bak в той же папке.',iw)
+end)
+end
+function J.tab(w)
+imgui.SetCursorPosX(D(10))
+local page=HH.segTabs({'Поимки','Настройки журнала'},J.page,w,'j_page_',D(38))
+if page~=J.page then J.page=page;contentFade=0;scrollReset=true end
+Gap(D(6))
+if J.page==2 then J.settings(w);return end
+local o=J.calc()
+Card('j_top',w,0,function(iw)
+local prevW=HH.curW
+HH.curW=iw
+J.tiles(o,iw)
+HH.gap(2)
+J.filters(o,iw)
+HH.curW=prevW
+end)
+Card('j_list',w,0,function(iw,p)
+local bw=D(170)
+pushFont(fonts.h);imgui.Text('Поимки');popFont(fonts.h)
+local save=imgui.GetCursorScreenPos()
+imgui.SetCursorScreenPos(V2(p.x+w-cp()-bw,p.y+cp()-D(4)))
+if Button('Добавить вручную',bw,D(32),'secondary','jadd')then
+if J.edit and J.isNew then J.edit=nil else J.edit=nil;J.open(nil)end
+end
+imgui.SetCursorScreenPos(V2(save.x,save.y+D(4)))
+if not ini.journal.on then
+pushText(RED);imgui.Text('Запись выключена в настройках журнала.');popText()
+end
+if J.edit and J.isNew then J.editor(iw)end
+if#J.list>0 then
+J.qb=J.qb or imgui.new.char[64]()
+if HH.input('##jfind',J.qb,63,iw)then
+J.q=L(u8:decode(HH.ffi.string(J.qb))):gsub('^%s+',''):gsub('%s+$','')
+J.shown=60
+end
+if J.qb[0]==0 then
+local mn=imgui.GetItemRectMin()
+imgui.GetWindowDrawList():AddText(V2(mn.x+D(10),mn.y+D(6)),u32(T.dim,0.65),'Поиск: номер, сервер, ник или слово из заметки')
+end
+end
+if#J.list==0 then
+Dim('Здесь пока пусто. Следующая поимка запишется сама, а прошлые можно добавить вручную.',iw)
+elseif#o.rows==0 then Dim('По этим фильтрам ничего нет.',iw)end
+for i=1,math.min(#o.rows,J.shown)do
+local r=o.rows[i]
+J.row(r,i,iw)
+if(r.note or'')~=''and J.edit~=r then J.noteRow(r,iw)end
+if J.edit==r and not J.isNew then J.editor(iw)end
+end
+if#o.rows>J.shown and Button('Показать ещё',iw,D(34),'secondary','jmore')then J.shown=J.shown+60 end
+end)
+end
+J.load()
+end
+HH.J.setup()
 function HH.newsEntries()
 local info=HH.upd.info
 local list={}
@@ -8047,6 +9397,9 @@ HH.confRules={
 {pat={'ctime','servertime'},fids={'servertime'},what='CTime (серверное время)'},
 {pat={'vehiclehp','vehhp','carhp'},fids={'vehiclehp'},what='VehicleHP'},
 {pat={'keyboard3','keyboard & mouse'},fids={'keysview'},what='экранная клавиатура'},
+{pat={'skinchanger','skin changer','fskin'},test=function()return HH.SK.cfg.skin>=0 end,what='смена скина'},
+{pat={'mipfix'},fids={'fpsup'},what='рябь на текстурах (FPS UP)'},
+{pat={'checkpointeditor'},fids={'cpview'},what='вид чекпоинта'},
 {pat={'keylogger'},fids={'keylogger'},what='KeyLogger'},
 {pat={'pluschat'},fids={'pluschat'},what='плюс-чат'},
 {pat={'quickenter'},fids={'quickenter'},what='QuickEnter'},
@@ -8073,7 +9426,8 @@ if hay:find(HH.rlower(u8:decode(p)),1,true)then hit=true;break end
 end
 if hit then
 local active=r.fids==nil
-if not active then
+if r.test then active=r.test()
+elseif not active then
 for _,id in ipairs(r.fids)do if HH.on(id)then active=true;break end end
 end
 if active then found[#found+1]=r.what end
@@ -8140,7 +9494,7 @@ end
 Card('ab_hero',w,0,function(iw)
 HH.heroTitle(iw)
 Dim('Hiroto Helper - многофункциональный помощник для игры на Arizona RP (MoonLoader). '
-..'Он собирает в одном меню всё, что нужно для комфортной игры: быстрые бинды, работу с капчей, фаст-мап, '
+..'Он собирает в одном меню всё, что нужно для комфортной игры: быстрые бинды, работу с капчей, фаст-мап, смену скина, '
 ..'экранные виджеты и тонкую настройку внешнего вида.',iw)
 Dim('Каждая функция включается отдельно, а многие можно повесить на клавишу или боковую кнопку мыши. '
 ..'Интерфейс работает на mimgui и подстраивается под разрешение экрана.',iw)
@@ -8262,7 +9616,7 @@ pushFont(fonts.h);imgui.Text('Клавиша открытия');popFont(fonts.h)
 Gap(-D(6))
 Dim('Открывает и закрывает хелпер. Команда /'..CMD..' работает всегда.',iw-bw-dw-D(24))
 local x,y=p.x+w-cp()-bw,p.y+(h-bh)/2
-if f.bindCode~=0x71 then
+if f.bindCode~=0x71 or(f.bindMods or 0)>0 then
 imgui.SetCursorScreenPos(V2(x-D(8)-dw,y))
 if Button('Вернуть F2',dw,bh,'secondary','menukey_def')then HH.setBind(f,0x71)end
 end
@@ -8324,7 +9678,9 @@ local descriptions={
 'Приветствие, сводка по включённым функциям и быстрый старт.',
 'Модули скрипта, разделённые на «Основное», «Биндер», «Прочее» и «Скрипты». Здесь включаются функции, назначаются бинды и открываются настройки.',
 'Анимации, космический фон, прозрачность и скругление окна. Здесь же раздел «Темы»: готовые цветовые схемы и свой акцентный цвет.',
+'Все скины игры и Arizona с картинками и поиском. Скин видишь только ты, бег и походка остаются от настоящего. Команда /skins.',
 'Переподключение к текущему серверу и вход на любой сервер Arizona RP. Для каждого сервера можно сохранить свой ник.',
+'Список пойманных домов, бизнесов и транспорта: дата, сервер, время капчи и заметки. Записывается сам.',
 'Описание скрипта, управление и сведения об авторе.',
 }
 local dl=imgui.GetWindowDrawList()
@@ -8607,7 +9963,7 @@ end
 function HH.bindButton(f,w)
 if HH.bindToggle(f,D(w or 190),D(30),'hhb_')then
 HH.gap(2)
-HH.note('Нажмите клавишу или боковую кнопку мыши. Backspace - убрать бинд, Esc - отмена.')
+HH.note('Нажмите клавишу, боковую кнопку мыши или сочетание с Ctrl, Alt, Shift. Backspace - убрать бинд, Esc - отмена.')
 end
 end
 function HH.feat(id)return HH.featById[id]end
@@ -8729,6 +10085,7 @@ HH.sliderF('Шанс нуля',ini.captcha,'zeroChance',0.1,1.0,'%.1f',D(180))
 HH.note('1.0 - всегда ноль, 0.1 - ноль выпадает редко.')
 end
 HH.chk('Результат в чат',ini.captcha,'timerChat')
+HH.note('Открой чат и наведи курсор на строку с капчей: покажет время каждого нажатия.')
 HH.chk('Результат на экран',ini.captcha,'timerScreen')
 HH.chk('Показывать инфо-бар',ini.captcha,'showBar')
 HH.gap();HH.stats()
@@ -9014,6 +10371,10 @@ HH.head('Постобработка и свет')
 HH.refChk('Отключить постобработку',E.postfxOff,E.applyPostfx)
 HH.refChk('Отключить точечный свет',E.noPointLight,E.applyPointLight)
 HH.gap(6)
+HH.head('Рябь вдалеке')
+HH.refChk('Убрать рябь на текстурах вдалеке',E.mipFix)
+if HH.MIP.dead then HH.note('Не получилось, функция остановлена. Подробности в moonloader.log.')end
+HH.gap(6)
 HH.head('Тени')
 for _,sh in ipairs(E.SHADOWS)do
 HH.refChk(sh[2],E.shadowRefs[sh[1]],E.applyShadows)
@@ -9226,7 +10587,7 @@ imgui.SameLine(0,D(8))
 if HH.btn('Убрать',110,'danger','wpoff')then wplineHasWp=false;wplineLeft=false end
 imgui.SameLine(0,D(8))
 if HH.bindToggle(f,HH.cw()-D(165+110+16),D(32),'hhb_')then
-HH.note('Нажмите клавишу или боковую кнопку мыши. Backspace - убрать бинд, Esc - отмена.')
+HH.note('Нажмите клавишу, боковую кнопку мыши или сочетание с Ctrl, Alt, Shift. Backspace - убрать бинд, Esc - отмена.')
 end
 HH.gap(4)
 local cw=HH.cw()
@@ -9470,6 +10831,9 @@ imgui.SetCursorScreenPos(p0)
 local rows=math.ceil(#HH.MAPS/cols)
 imgui.Dummy(V2(cw,rows*h+(rows-1)*gp))
 end
+function HH.rgbU32(c)
+return u32({bit.band(bit.rshift(c,16),255)/255,bit.band(bit.rshift(c,8),255)/255,bit.band(c,255)/255})
+end
 HH.mapIcons={
 playerNew={
 [false]=function(dl,x,y,k)
@@ -9492,13 +10856,19 @@ end,
 },
 cpNew={
 [false]=function(dl,x,y,k)
-dl:AddRectFilled(V2(x-k*0.6,y-k*0.6),V2(x+k*0.6,y+k*0.6),u32({0,0,0}))
-dl:AddRectFilled(V2(x-k*0.5,y-k*0.5),V2(x+k*0.5,y+k*0.5),u32({0.98,0.24,0.24}))
+local c=ini.fastmap
+local h=math.min(c.cpSize/2*k/10,k*1.25)
+dl:AddRectFilled(V2(x-h,y-h),V2(x+h,y+h),u32({0,0,0}))
+h=h-math.max(1,k*0.1)
+dl:AddRectFilled(V2(x-h,y-h),V2(x+h,y+h),HH.rgbU32(c.cpColor))
 end,
 [true]=function(dl,x,y,k)
-local col=u32({1,0.18,0.24})
-dl:AddCircle(V2(x,y),k*0.74,col,40,k*0.22)
-dl:AddCircleFilled(V2(x,y),k*0.25,col,20)
+local c=ini.fastmap
+local big=math.max(c.ringSize,c.dotSize)/2
+local z=math.min(k/12,k*1.4/big)
+local w=math.min(c.ringWidth,c.ringSize/2)*z
+dl:AddCircle(V2(x,y),c.ringSize/2*z-w/2,HH.rgbU32(c.ringColor),48,w)
+if c.dotSize>0 then dl:AddCircleFilled(V2(x,y),c.dotSize/2*z,HH.rgbU32(c.dotColor),32)end
 end,
 },
 }
@@ -9531,7 +10901,7 @@ HH.closeMapEditor()
 return
 end
 HH.box('mapbox',MW,function()
-HH.mapPage=HH.segTabs({'Карта','Значки','Линия','Клавиша'},HH.mapPage or 1,HH.cw(),'mappg')
+HH.mapPage=HH.segTabs({'Карта','Игрок','Чекпоинт','Линия','Клавиша'},HH.mapPage or 1,HH.cw(),'mappg')
 HH.gap(2)
 if HH.mapPage==1 then
 HH.mapTiles(m)
@@ -9543,11 +10913,29 @@ HH.note('Перетаскивание карты - зажать ЛКМ и пот
 elseif HH.mapPage==2 then
 HH.head('Значок игрока')
 HH.mapIconRow(m,'playerNew')
-HH.gap(4)
-HH.head('Чекпоинт')
-HH.mapIconRow(m,'cpNew')
-HH.note('Пока чекпоинта нет, на карте показан пример.')
 elseif HH.mapPage==3 then
+HH.mapIconRow(m,'cpNew')
+HH.gap(2)
+if m.cpNew then
+HH.head('Круг')
+HH.colRGB('Цвет##mrc',m,'ringColor')
+HH.cols2(function()HH.sliderI('Размер##mrs',m,'ringSize',10,60)end,
+function()HH.sliderF('Толщина##mrw',m,'ringWidth',1,10,'%.1f')end)
+HH.head('Точка')
+HH.colRGB('Цвет##mdc',m,'dotColor')
+HH.sliderI('Размер##mds',m,'dotSize',0,40)
+else
+HH.colRGB('Цвет##mcc',m,'cpColor')
+HH.sliderI('Размер##mcs',m,'cpSize',6,40)
+end
+if HH.btn('Вернуть цвет и размер',200,'secondary','mcdef')then
+if m.cpNew then
+m.ringColor,m.ringSize,m.ringWidth,m.dotColor,m.dotSize=0xFF2D3D,20,2.5,0xFF2D3D,6
+else m.cpColor,m.cpSize=0xFA3C3C,12 end
+HH.cache,dirty={},true
+end
+HH.note('Пока чекпоинта нет, на карте показан пример.')
+elseif HH.mapPage==4 then
 HH.chk('Линия от меня до чекпоинта',m,'gpsLine')
 if m.gpsLine then
 HH.cols2(function()
@@ -10188,6 +11576,714 @@ if HH.btn('Очистить',120,'secondary','klclr')then KV.log={}end
 end}
 end
 HH.KV.setup()
+do
+local ffi=HH.ffi
+local ok,f=pcall(function()
+pcall(ffi.cdef,'int __stdcall QueryPerformanceCounter(int64_t*); int __stdcall QueryPerformanceFrequency(int64_t*);')
+local v=ffi.new('int64_t[1]')
+ffi.C.QueryPerformanceFrequency(v)
+local k=tonumber(v[0])
+if k<1000 then error('')end
+return function()ffi.C.QueryPerformanceCounter(v);return tonumber(v[0])/k end
+end)
+HH.hpc=ok and f or os.clock
+end
+HH.CP={}
+function HH.CP.setup()
+local CP,ffi,memory=HH.CP,HH.ffi,HH.memory
+HH.sect('cpview',{color=0xFF0000,trans=70,clean=true,tex=1,scale=100})
+local C=ini.cpview
+for _,k in ipairs({'trans','tex','scale'})do C[k]=math.floor(C[k])end
+HH.clamp(C,'trans',0,99)
+HH.clamp(C,'scale',30,300)
+if C.color<0 or C.color>0xFFFFFF then C.color=0xFF0000 end
+local floor,abs,sin,max,min=math.floor,math.abs,math.sin,math.max,math.min
+local band=bit.band
+local ARRAY,COUNT,SIZE=0xC7DD58,32,0xA0
+local CLUMPS=0xC7C6DC
+local O={atomic=0x48,mat=0x4C,kind=0x50,id=0x54,start=0x60,std=0x68}
+local CYLINDER,TUBE=1,2
+local MAGIC=0x4D504348
+local rd,f32=memory.getuint32,memory.getfloat
+local dummy
+local slots,mats={},{}
+local made,trash,job={},{},nil
+local function ptr(v)return v and v>=0x10000 and v<0xFFFF0000 end
+local function makeDummy()
+dummy=allocateMemory(64)
+if not dummy or dummy==0 then dummy=nil;error('не удалось выделить память')end
+for i=0,60,4 do memory.setuint32(dummy+i,0)end
+memory.setuint32(dummy+0x10,MAGIC)
+end
+local function realMaterial(m,atomic)
+local p=rd(m+O.mat)
+if not ptr(p)then return nil end
+if rd(p+0x10)~=MAGIC then return p end
+local geo=rd(atomic+0x18)
+local list=ptr(geo)and rd(geo+0x20)
+local real=ptr(list)and rd(list)
+return ptr(real)and real or nil
+end
+local function restoreSlot(i)
+local s=slots[i]
+slots[i]=nil
+if not s then return end
+local m=ARRAY+i*SIZE
+if rd(m+O.atomic)~=s.atomic or rd(m+O.start)~=s.start then return end
+memory.setuint32(m+O.mat,s.mat)
+memory.setfloat(m+O.std,s.std)
+end
+local function restoreMaterials()
+for p,v in pairs(mats)do if v.now~=v.tex then memory.setuint32(p,v.tex)end end
+mats={}
+end
+local function restoreAll()
+for i=0,COUNT-1 do restoreSlot(i)end
+restoreMaterials()
+end
+local function fr(x)return x-floor(x)end
+local function lim(v,a,b)if v<a then return a elseif v>b then return b end return v end
+local function line(x,w,soft)return lim((w/2-abs(fr(x)-0.5))/soft+0.5,0,1)end
+local function fill(p)return 0.22+0.78*p end
+local function around(n,z)return max(1,floor(n/z+0.5))end
+local function rows(n,a,least)return max(least or 1,floor(n*a+0.5))end
+local function soft(nx,w,ny,h)return lim(1.5*max(nx/w,ny/h),0.001,0.5)end
+local TEX={
+{'Как в игре'},
+{'Сплошная',function()return function()return 1 end end},
+{'Затухание',function()return function(s,t)return(1-t)^1.2 end end},
+{'Полосы',function(z,a,w,h)
+local n=around(10,z)
+local e=soft(n,w,0,h)
+return function(s)return fill(line(s*n,0.5,e))end
+end},
+{'Кольца',function(z,a,w,h)
+local r=rows(4/z,a,around(3,z))
+local e=soft(0,w,r,h)
+return function(s,t)return fill(line(t*r,0.4,e))end
+end},
+{'Спираль',function(z,a,w,h)
+local n=around(3,z)
+local r=rows(n*4/3,a)
+local e=soft(n,w,r,h)
+return function(s,t)return fill(line(s*n-t*r,0.45,e))end
+end},
+{'Сетка',function(z,a,w,h)
+local n=around(8,z)
+local r=rows(n,a)
+local ex,ey=soft(n,w,0,h),soft(0,w,r,h)
+return function(s,t)return fill(max(line(s*n,0.14,ex),line(t*r,0.14,ey)))end
+end},
+{'Шахматы',function(z,a,w,h)
+local n=around(4,z)
+local r=rows(n*2,a)/2
+local ex,ey=soft(n,w,0,h),soft(0,w,r,h)
+return function(s,t)
+local p,q=line(s*n,0.5,ex),line(t*r,0.5,ey)
+return fill(p+q-2*p*q)
+end
+end},
+{'Соты',function(z,a,w,h)
+local k=1.7320508
+local n=around(8,z)
+local r=rows(n/k,a)*k
+local e=soft(n,w,r,h)
+return function(s,t)
+local x,y=s*n,t*r
+local ax,ay=x%1-0.5,y%k-k/2
+local bx,by=(x-0.5)%1-0.5,(y-k/2)%k-k/2
+if bx*bx+by*by<ax*ax+ay*ay then ax,ay=bx,by end
+local edge=0.5-max(abs(ax),abs(ax)*0.5+abs(ay)*0.8660254)
+return fill(lim((0.08-edge)/e+0.5,0,1))
+end
+end},
+{'Точки',function(z,a,w,h)
+local n=around(8,z)
+local r=rows(n,a)
+local e=soft(n,w,r,h)
+return function(s,t)
+local y=t*r
+local x=s*n+(floor(y)%2)*0.5
+local dx,dy=fr(x)-0.5,fr(y)-0.5
+return fill(lim((0.32-(dx*dx+dy*dy)^0.5)/e+0.5,0,1))
+end
+end},
+{'Стрелки',function(z,a,w,h)
+local n=around(5,z)
+local r=rows(n,a)
+local e=soft(n*1.1,w,r,h)
+return function(s,t)return fill(line(t*r-abs(fr(s*n)-0.5)*1.1,0.42,e))end
+end},
+{'Волны',function(z,a,w,h)
+local n=around(4,z)
+local r=rows(n*1.25,a)
+local e=soft(n*0.8,w,r,h)
+local k=n*2*math.pi
+return function(s,t)return fill(line(t*r+0.25*sin(s*k),0.4,e))end
+end},
+}
+HH.clamp(C,'tex',1,#TEX)
+CP.TEX=TEX
+local function readModel(geo)
+local n,sets=rd(geo+0x14),rd(geo+0x1C)
+local uv,morph=rd(geo+0x34),rd(geo+0x5C)
+if band(rd(geo+8),0x84)==0 or sets<1 or sets>8 or n<3 or n>20000 or not ptr(uv)or not ptr(morph)then return nil end
+local verts=rd(morph+0x14)
+if not ptr(verts)then return nil end
+local z0,z1,r=math.huge,-math.huge,0
+for i=0,n-1 do
+local x,y,z=f32(verts+i*12),f32(verts+i*12+4),f32(verts+i*12+8)
+z0,z1,r=min(z0,z),max(z1,z),max(r,(x*x+y*y)^0.5)
+end
+if not(z1-z0>0.001 and r>0.001)then return nil end
+local lo,hi,nl,nh={0,0},{0,0},0,0
+local mn,mx={math.huge,math.huge},{-math.huge,-math.huge}
+for i=0,n-1 do
+local k=(f32(verts+i*12+8)-z0)/(z1-z0)
+local c={f32(uv+i*8),f32(uv+i*8+4)}
+if k<0.02 then nl=nl+1 elseif k>0.98 then nh=nh+1 end
+for a=1,2 do
+if k<0.02 then lo[a]=lo[a]+c[a]elseif k>0.98 then hi[a]=hi[a]+c[a]end
+mn[a],mx[a]=min(mn[a],c[a]),max(mx[a],c[a])
+end
+end
+local du,dv=hi[1]/nh-lo[1]/nl,hi[2]/nh-lo[2]/nl
+local up=abs(dv)>=abs(du)and 2 or 1
+local side=3-up
+local c0,c1=lo[up]/nl,hi[up]/nh
+if not(abs(c1-c0)>0.01 and mx[side]-mn[side]>0.01)then return nil end
+return{up=up,c0=c0,long=c1-c0,a0=mn[side],wide=mx[side]-mn[side],aspect=(z1-z0)/(2*math.pi*r)}
+end
+local function dims(a,budget)
+local function pow(v,lo,hi)return lim(2^floor(math.log(v)/math.log(2)+0.5),lo,hi)end
+local w=pow((budget/a)^0.5,64,2048)
+local h=pow(w*a,64,4096)
+while w*h>budget do if w>64 then w=w/2 else h=h/2 end end
+return w,h
+end
+local function paint(j)
+local m=j.m
+local w,h=j.w,j.h
+local a8=ffi.new('uint8_t[?]',floor(w*h*4/3)+4096)
+j.px=a8
+local fn,up,long,wide,c0,a0=j.fn,m.up,m.long,m.wide,m.c0,m.a0
+local function atS(u)return fr(wide>1.001 and u or(u-a0)%1/wide)end
+local function atT(v)
+if abs(long)>1.001 then return long>0 and v or 1-v end
+return lim(long>0 and(v-c0)%1/long or(c0-v)%1/-long,0,1)
+end
+local X=ffi.new('double[?]',w)
+for x=0,w-1 do X[x]=up==2 and atS((x+0.5)/w)or atT((x+0.5)/w)end
+for y=0,h-1 do
+local o=y*w
+if up==2 then
+local t=atT((y+0.5)/h)
+for x=0,w-1 do a8[o+x]=fn(X[x],t)*255+0.5 end
+else
+local s=atS((y+0.5)/h)
+for x=0,w-1 do a8[o+x]=fn(s,X[x])*255+0.5 end
+end
+coroutine.yield()
+end
+local from=0
+for l=0,j.mips and 12 or 0 do
+j.levels[l]={at=from,w=w,h=h}
+if w==1 and h==1 then break end
+local to,w2,h2=from+w*h,max(1,w/2),max(1,h/2)
+local dx,sx,sy,dy=w>1 and 2 or 1,w>1 and 1 or 0,h>1 and w or 0,h>1 and 2*w or w
+for y=0,h2-1 do
+for x=0,w2-1 do
+local p=from+y*dy+x*dx
+a8[to+y*w2+x]=(a8[p]+a8[p+sx]+a8[p+sy]+a8[p+sx+sy]+2)/4
+end
+if y%4==0 then coroutine.yield()end
+end
+from,w,h=to,w2,h2
+end
+j.ready=true
+end
+local rw
+local function rwInit()
+if rw then return end
+rw={
+create=ffi.cast('uint32_t(__cdecl*)(int, int, int, int)',0x7FB230),
+levels=ffi.cast('int(__cdecl*)(uint32_t)',0x7FB160),
+lock=ffi.cast('uint32_t(__cdecl*)(uint32_t, int, int)',0x7FB2D0),
+unlock=ffi.cast('uint32_t(__cdecl*)(uint32_t)',0x7FAEC0),
+texture=ffi.cast('uint32_t(__cdecl*)(uint32_t)',0x7F37C0),
+drop=ffi.cast('int(__cdecl*)(uint32_t)',0x7F3820),
+dropRaster=ffi.cast('int(__cdecl*)(uint32_t)',0x7FB020),
+}
+end
+local function upload(j)
+rwInit()
+local lut,pixel=ffi.new('uint32_t[256]'),ffi.typeof(j.bytes==4 and'uint32_t*'or'uint16_t*')
+for i=0,255 do
+local c=0.6+0.4*i/255
+if j.bytes==4 then c=floor(c*255+0.5);lut[i]=c*0x10101+i*16777216
+else c=floor(c*15+0.5);lut[i]=c*0x111+floor(i/17+0.5)*4096 end
+end
+local format=(j.bytes==4 and 0x0500 or 0x0300)+(j.mips and 0x8000 or 0)+4
+local raster=rw.create(j.w,j.h,j.bytes*8,format)
+if raster==0 then return nil,'RwRasterCreate'end
+local count,done=j.mips and rw.levels(raster)or 1,0
+for l=0,count-1 do
+local lv=j.levels[l]
+local px=lv and rw.lock(raster,l,5)or 0
+if px==0 then break end
+local stride,row=rd(raster+0x18),lv.w*j.bytes
+local good=stride>=row and stride<=row*2+4096
+if good then
+local dst,src=ffi.cast(pixel,px),j.px
+local step=stride/j.bytes
+for y=0,lv.h-1 do
+local o,p=y*step,lv.at+y*lv.w
+for x=0,lv.w-1 do dst[o+x]=lut[src[p+x]]end
+end
+end
+rw.unlock(raster)
+if not good then break end
+done=done+1
+end
+local tex=done>0 and rw.texture(raster)or 0
+if tex==0 then rw.dropRaster(raster);return nil,'RwRasterLock'end
+local m=j.m
+local up=abs(m.long)>1.001 and 1 or 3
+memory.setuint32(tex+0x50,(done>1 and done==count and 6 or 2)+(m.up==1 and up*256+4096 or 256+up*4096))
+return tex
+end
+local level=1
+local wantKey,wantAt={},{}
+local noModel={}
+local function plan(kind,geo)
+local key=C.tex..' '..C.scale..' '..geo
+if wantKey[kind]~=key then
+wantAt[kind]=wantKey[kind]and os.clock()+0.2 or 0
+wantKey[kind]=key
+end
+if made[kind]and made[kind].key==key then return false end
+if job and job.kind==kind and job.key~=key then job=nil end
+if job or noModel[geo]or level>2 or os.clock()<wantAt[kind]then return false end
+local m=readModel(geo)
+if not m then noModel[geo]=true;return false end
+local tall=kind==TUBE and 20 or 1
+local tiles=max(1,abs(m.long))/max(1,m.wide)
+local a=lim(m.aspect*tall/tiles,0.05,10)
+local fade=C.tex==3
+local fast=not jit or jit.status()
+local w,h=dims(a,level==2 and 131072 or fade and 262144 or fast and 4194304 or 524288)
+local j={kind=kind,key=key,m=m,levels={},mips=level==1,bytes=(fade or level==2)and 4 or 2}
+j.fn=TEX[C.tex][2](C.scale/100,a,w*min(1,m.wide),h*min(1,abs(m.long)))
+if m.up==2 then j.w,j.h=w,h else j.w,j.h=h,w end
+j.co=coroutine.create(paint)
+job=j
+return true
+end
+local function work()
+if not job then return end
+local t0=HH.hpc()
+repeat
+local ok,err=coroutine.resume(job.co,job)
+if not ok then job=nil;level=3;error(err,0)end
+until job.ready or HH.hpc()-t0>0.003
+if not job.ready then return end
+local j=job
+job=nil
+local tex,why=upload(j)
+if not tex then
+print('[HirotoHelper] текстура чекпоинта: '..why..' '..j.w..'x'..j.h)
+level=level+1
+return
+end
+local old=made[j.kind]
+if old then trash[#trash+1]=old.tex end
+made[j.kind]={tex=tex,key=j.key}
+end
+local function empty()
+if#trash==0 then return end
+for _,tex in ipairs(trash)do
+for p,v in pairs(mats)do if v.now==tex then memory.setuint32(p,v.tex);v.now=v.tex end end
+rw.drop(tex)
+end
+trash={}
+end
+local function freeAll()
+job=nil
+for _,v in pairs(made)do trash[#trash+1]=v.tex end
+made,wantKey={},{}
+empty()
+end
+local function clumpGeo()
+local clump=rd(CLUMPS+4)
+local link=ptr(clump)and rd(clump+8)
+if not ptr(link)or link==clump+8 then return nil end
+local geo=rd(link-0x40+0x18)
+return ptr(geo)and geo or nil
+end
+local function tick()
+if not ptr(rd(CLUMPS+4))then return end
+if not dummy then makeDummy()end
+local big,pick={},nil
+for i=0,COUNT-1 do
+local m=ARRAY+i*SIZE
+local kind,atomic=memory.getuint16(m+O.kind),rd(m+O.atomic)
+local ours=(kind==CYLINDER or kind==TUBE)and ptr(atomic)
+local s=slots[i]
+if s and(not ours or s.atomic~=atomic or s.start~=rd(m+O.start))then
+if not ours then restoreSlot(i)end
+slots[i]=nil;s=nil
+end
+if ours and not s then
+local real=realMaterial(m,atomic)
+local std=f32(m+O.std)
+if real and std>0 and std<10000 then
+s={atomic=atomic,start=rd(m+O.start),mat=real,std=std,kind=kind,id=rd(m+O.id)}
+slots[i]=s
+end
+end
+if s then
+if not pick or s.kind==TUBE then pick=s end
+if not big[s.id]or s.std>big[s.id]then big[s.id]=s.std end
+end
+end
+local geo=pick and rd(pick.atomic+0x18)or CP.otherGeo~=true and clumpGeo()
+if pick and ptr(geo)and geo~=clumpGeo()then CP.otherGeo=true end
+CP.noUV=ptr(geo)and noModel[geo]or false
+if C.tex>2 and ptr(geo)then
+local first=pick and pick.kind or TUBE
+if not plan(first,geo)then plan(3-first,geo)end
+work()
+end
+local own=C.tex>2 and pick and not CP.noUV and made[pick.kind]and made[pick.kind].tex or nil
+local c=C.color
+local color=band(bit.rshift(c,16),255)+band(c,0xFF00)+band(c,255)*65536
++min(254,floor((100-C.trans)*2.55+0.5))*16777216
+for i,s in pairs(slots)do
+local m=ARRAY+i*SIZE
+local k=1
+if s.kind==CYLINDER and C.clean and s.std<big[s.id]-0.0001 then k=0.0001 end
+memory.setfloat(m+O.std,s.std*k)
+local v=mats[s.mat]
+if not v then v={tex=rd(s.mat)};v.now=v.tex;mats[s.mat]=v end
+local want=C.tex==2 and 0 or own or v.tex
+if v.now~=want then memory.setuint32(s.mat,want);v.now=want end
+memory.setuint32(m+O.mat,dummy)
+memory.setuint32(s.mat+4,color)
+end
+if not next(slots)and next(mats)then restoreMaterials()end
+empty()
+end
+local function rival()
+if os.clock()<(CP.rivalAt or 0)then return CP.rival end
+CP.rivalAt,CP.rival=os.clock()+2,false
+local ok,list=pcall(function()return script.list()end)
+for _,s in ipairs(ok and list or{})do
+local okn,name,dead=pcall(function()return s.name,s.dead end)
+if okn and not dead and name=='CheckpointEditor'then CP.rival=true end
+end
+return CP.rival
+end
+function CP.off()
+CP.test=nil
+restoreAll()
+freeAll()
+end
+function CP.tick()
+if rival()then
+if next(slots)or next(made)then CP.off()end
+return
+end
+local t=CP.test
+if t then locateCharAnyMeans3d(PLAYER_PED,t[1],t[2],t[3],2.5,2.5,2.5,true)end
+local ok,err=pcall(tick)
+if not ok then pcall(restoreAll);error(err,0)end
+end
+function CP.shutdown(quitGame)
+restoreAll()
+if not quitGame then freeAll()end
+end
+local PW,PH=128,48
+local function preview()
+local px,ch={},{}
+for i=0,255 do ch[i]='\255\255\255'..string.char(i)end
+for i=1,#TEX do
+local part=0.6
+local fn=(TEX[i][2]or TEX[3][2])(1,PH/PW*part,PW/part,PH)
+for y=0,PH-1 do
+for x=0,PW-1 do px[#px+1]=ch[floor(lim(fn((x+0.5)/PW*part,1-(y+0.5)/PH),0,1)*255+0.5)]end
+end
+end
+local data=HH.pngRgba(PW,px,PH*#TEX)
+return imgui.CreateTextureFromFileInMemory(ffi.cast('const char*',data),#data)
+end
+local function tiles()
+if CP.pic==nil then
+local ok,tex=pcall(preview)
+CP.pic=ok and tex or false
+if not CP.pic then print('[HirotoHelper] образцы текстур: '..tostring(tex))end
+end
+local cw,gp,cols=HH.cw(),D(8),4
+local w=floor((cw-gp*(cols-1))/cols)
+local ih=floor(w*PH/PW)
+local h=ih+D(24)
+local p0,dl=imgui.GetCursorScreenPos(),imgui.GetWindowDrawList()
+local tint={band(bit.rshift(C.color,16),255)/255,band(bit.rshift(C.color,8),255)/255,band(C.color,255)/255}
+for i,it in ipairs(TEX)do
+local x,y=p0.x+(i-1)%cols*(w+gp),p0.y+floor((i-1)/cols)*(h+gp)
+imgui.SetCursorScreenPos(V2(x,y))
+if imgui.InvisibleButton('##cpt'..i,V2(w,h))and C.tex~=i then C.tex,dirty=i,true end
+hoverFx()
+local sel=animate('cpts'..i,C.tex==i and 1 or 0,12)
+local hv=animate('cpth'..i,imgui.IsItemHovered()and 1 or 0,12)
+local a,b=V2(x,y),V2(x+w,y+h)
+dl:AddRectFilled(a,b,u32(lerpColor(T.card,T.accent,0.08+0.12*hv+0.2*sel)),rad())
+if CP.pic then
+local e=0.5/(PH*#TEX)
+dl:AddImageRounded(CP.pic,a,V2(b.x,y+ih),V2(0,(i-1)/#TEX+e),V2(1,i/#TEX-e),u32(tint,0.95),rad(),3)
+end
+dl:AddRect(a,b,u32(lerpColor(T.accent,T.accent2,0.5),0.2+0.3*hv+0.5*sel),rad(),RC_ALL,1+sel)
+local ts=imgui.CalcTextSize(it[1])
+dl:AddText(V2(x+(w-ts.x)/2,y+ih+(h-ih-ts.y)/2),u32(C.tex==i and T.text or T.dim),it[1])
+end
+imgui.SetCursorScreenPos(p0)
+local n=math.ceil(#TEX/cols)
+imgui.Dummy(V2(cw,n*h+(n-1)*gp))
+end
+HH.modals.cpview={title='Вид чекпоинта',width=function()return D(560)end,draw=function()
+if CP.rival then HH.note('Запущен отдельный скрипт CheckpointEditor.lua. Удали его из папки moonloader, он мешает этой функции.')end
+HH.colRGB('Цвет##cpc',C,'color')
+HH.slider('Прозрачность##cpa',C,'trans',0,99,'%.0f%%',true)
+HH.gap(4)
+HH.head('Текстура')
+tiles()
+if C.tex>3 then HH.slider('Размер узора##cps',C,'scale',30,300,'%.0f%%',true)end
+if C.tex>2 and CP.noUV then
+HH.note('На этой модели столба текстуры не видны. Если у тебя свой cylinder.dff, попробуй обычный.')
+end
+HH.gap(2)
+HH.chk('Один столб вместо трёх вложенных',C,'clean')
+HH.gap()
+if HH.btn(CP.test and'Убрать пробный'or'Пробный чекпоинт',200,'primary','cptest')then
+if CP.test then CP.test=nil
+elseif not HH.on('cpview')then HH.toast('Вид чекпоинта','Сначала включи функцию на карточке.','warn')
+else
+local x,y,z=getOffsetFromCharInWorldCoords(PLAYER_PED,0,12,0)
+CP.test={x,y,z}
+end
+end
+imgui.SameLine(0,D(8))
+if HH.btn('Сбросить',120,'secondary','cpreset')then
+C.color,C.trans,C.clean,C.tex,C.scale=0xFF0000,70,true,1,100
+HH.cache,dirty={},true
+end
+HH.note('Пробный чекпоинт появится перед тобой. Его видишь только ты, сервер о нём не знает.')
+end}
+end
+HH.CP.setup()
+HH.TR={log={}}
+function HH.TR.setup()
+local TR=HH.TR
+function TR.begin()TR.keys={}end
+addEventHandler('onWindowMessage',function(id,wp)
+if id~=0x100 or not TR.keys or not HH.train.code or#TR.keys>40 then return end
+local ch
+if wp>=0x30 and wp<=0x39 or wp>=0x41 and wp<=0x5A then ch=string.char(wp)
+elseif wp>=0x60 and wp<=0x69 then ch=string.char(wp-0x30)
+elseif wp==0x08 then ch='стёр'
+elseif wp==0x0D then ch='enter'end
+if ch then TR.keys[#TR.keys+1]={ch=ch,t=os.clock()-HH.train.start}end
+end)
+function TR.finish(input,dt)
+local keys,out,prev,enter={},{},0,false
+for _,k in ipairs(TR.keys or{})do
+if k.ch=='enter'then enter=true else keys[#keys+1]=k end
+end
+TR.keys=nil
+local typed=''
+for _,k in ipairs(keys)do typed=typed..k.ch end
+if#input>0 and#typed>#input and typed:sub(1,#input)==input then
+while#keys>#input do table.remove(keys)end
+end
+if enter or#keys>0 then keys[#keys+1]={ch=enter and'enter'or'кнопка',t=dt}end
+for i,k in ipairs(keys)do
+local t=math.min(k.t,dt)
+out[i]=string.format('%s - %.3f (%.3f)',k.ch,t-prev,t)
+prev=t
+end
+table.insert(TR.log,1,{mark=HH.dec(HH.capMark(dt,input)),
+m1=string.format('%.3f',dt),m2='['..tostring(input):gsub('[^%w]','?')..']',
+text=#out>0 and table.concat(out,', ')or'Нажатия не записались'})
+while#TR.log>100 do table.remove(TR.log)end
+end
+local ffi=HH.ffi
+pcall(ffi.cdef,'int __stdcall ReadProcessMemory(void*, const void*, void*, unsigned long, unsigned long*);')
+function TR.read(addr,n)
+if not addr or addr<0x10000 then return nil end
+local buf=ffi.new('char[?]',n)
+if ffi.C.ReadProcessMemory(ffi.cast('void*',-1),ffi.cast('const void*',addr),buf,n,nil)==0 then return nil end
+return ffi.string(buf,n)
+end
+local function u32at(addr)
+local s=TR.read(addr,4)
+if not s then return nil end
+local a,b,c,d=s:byte(1,4)
+return a+b*256+c*65536+d*16777216
+end
+local fbuf=ffi.new('float[1]')
+local function fat(addr)
+local s=TR.read(addr,4)
+if not s then return nil end
+ffi.copy(fbuf,s,4)
+return tonumber(fbuf[0])
+end
+local function pat(hex)
+return(hex:gsub('%s+',''):gsub('@','(....)'):gsub('%?%?','.'):gsub('%x%x',function(h)
+local c=tonumber(h,16)
+if c==0 then return'%z'end
+local ch=string.char(c)
+return ch:find('^%w$')and ch or c<128 and c>32 and'%'..ch or ch
+end))
+end
+local CODE={
+{'vis','tabOff','tabSel','tabSize','tabMap','rect',
+'803D@000F84????????8B15@0315@A1@8BCA48C1E90223C883E203A1@68@8B04888B0C908B01FF500C'},
+{'padY','winX','padX','winY',
+'F30F1015@83C404F30F1008F30F110D@F30F104004F30F580D@F30F1105@'},
+{'anim','page','803D@00A1@8B4F488945F88B45F4'},
+{'8B473C483BC80F47C88B472C8B7F3C8945D42BF98B45FC0378388D57FF8955F03B7838'},
+{'step','open','stamp','stampW',
+'F30F104604F30F5C05@8B45D4F30F11460485C074048B08EB0233C98B410848D1EA23D08B41048B4DF083E101568B04908D04C88B088945E48B01FF5004'
+..'803D@007464803D@008B45E48B00F30F1040407408F30F5805@'},
+{'8B0683C024C745FC000000008378140F8B481076088B1003CA8BC2EB04'},
+}
+function TR.launcher()
+if TR.asi~=nil then return TR.asi.addr end
+local base=getModuleHandle and getModuleHandle('_chat.asi')or 0
+if base==0 then return false end
+TR.asi={}
+local pe=u32at(base+0x3C)
+local size=pe and u32at(base+pe+0x1C)
+local from=pe and u32at(base+pe+0x2C)
+local code=size and from and size<0x1000000 and TR.read(base+from,size)
+if not code then return nil end
+local a={}
+for _,c in ipairs(CODE)do
+local p=pat(c[#c])
+local r={code:find(p)}
+if not r[1]or code:find(p,r[1]+1)then
+print('[HirotoHelper] тренировка: незнакомая версия чата лаунчера, подсказка в чате выключена')
+return nil
+end
+for i=1,#c-1 do
+local x,y,z,w=r[i+2]:byte(1,4)
+a[c[i]]=x+y*256+z*65536+w*16777216
+end
+end
+TR.asi.addr=a
+return a
+end
+local function byteAt(addr)local s=TR.read(addr,1);return s and s:byte()or 0 end
+local function asiHit(a,mx,my)
+if byteAt(a.vis)==0 then return nil end
+local x,y=fat(a.winX),fat(a.winY)
+local px,py,step,page=fat(a.padX),fat(a.padY),fat(a.step),u32at(a.page)
+if not(x and y and px and py and step and page)or step<6 or step>100 or page<1 or page>100 then return nil end
+local top=y+py
+local row=math.floor((top+page*step-my)/step)
+if row<0 or row>=page or mx<x then return nil end
+local off,sel,size,map=u32at(a.tabOff),u32at(a.tabSel),u32at(a.tabSize),u32at(a.tabMap)
+if not(off and sel and size and map)or size==0 then return nil end
+local i=off+sel
+local block=u32at(map+bit.band(math.floor(i/4),size-1)*4)
+local tab=block and u32at(block+i%4*4)
+local proxy=tab and u32at(tab+0x2C)
+if not proxy or u32at(proxy)~=tab+0x2C then return nil end
+local lmap,lsize,loff,n,scroll=u32at(tab+0x30),u32at(tab+0x34),u32at(tab+0x38),u32at(tab+0x3C),u32at(tab+0x48)
+if not(lmap and lsize and loff and n and scroll)or n==0 or lsize==0 or n>100000 then return nil end
+local k=n-1-math.min(scroll,n-1)-row
+if k<0 then return nil end
+k=k+loff
+local lb=u32at(lmap+bit.band(math.floor(k/2),lsize-1)*4)
+local line=lb and u32at(lb+k%2*8)
+local len,cap=line and u32at(line+0x34),line and u32at(line+0x38)
+if not len or not cap or len<1 or len>2000 then return nil end
+local text=TR.read(cap>15 and u32at(line+0x24)or line+0x24,len)
+local width=fat(line+0x40)
+if not text or not width then return nil end
+if mx>x+px+width+(byteAt(a.stamp)~=0 and fat(a.stampW)or 0)+step then return nil end
+for _,e in ipairs(TR.log)do
+if text:find(e.m1,1,true)and text:find(e.m2,1,true)then
+return e,top+(page-1-row)*step,step
+end
+end
+end
+function TR.lineAt(y)
+local chat=sampGetChatInfoPtr()
+if not chat or chat==0 then return nil end
+local mem=HH.memory
+local page=mem.getint32(chat)
+if page<1 or page>100 then return nil end
+local step=mem.getint32(chat+0x63E2)+1
+if step<8 or step>60 then step=(mem.getint32(chat+0x12E)-10)/page end
+if step<8 or step>60 then return nil end
+local first=100-page
+local bar=mem.getuint32(chat+0x11E)
+if bar and bar~=0 then
+local pos=mem.getint32(bar+0x8E)
+if pos>=0 and pos<first then first=pos end
+end
+local row=math.floor((y-10)/step)
+if row<0 or row>=page then return nil end
+return first+row,10+row*step,step
+end
+function TR.hit(mx,my)
+local a=TR.launcher()
+if a then return asiHit(a,mx,my)elseif a==nil then return nil end
+local id,top,step=TR.lineAt(my)
+if not id then return nil end
+local text=sampGetChatString(id)
+if type(text)~='string'or text==''then return nil end
+text=text:gsub('{%x%x%x%x%x%x}','')
+if mx>110+#text*step*0.75 then return nil end
+for _,e in ipairs(TR.log)do
+if text:find(e.mark,1,true)then return e,top,step end
+end
+end
+HH.overlay(function()
+return#TR.log>0 and not show and(sampIsCursorActive()or sampIsChatInputActive()or sampIsDialogActive())
+and not isPauseMenuActive()
+end,function()
+if not T.bg or not fonts.body then return end
+HH.safe(function()
+local io=imgui.GetIO()
+local e,top,step=TR.hit(io.MousePos.x,io.MousePos.y)
+if not e then return end
+pushFont(fonts.body)
+local dl,pad,wrap=imgui.GetForegroundDrawList(),D(9),D(420)
+local lines,cur={},''
+for part in(e.text..', '):gmatch('(.-), ')do
+local try=cur==''and part or cur..', '..part
+if cur~=''and imgui.CalcTextSize(try).x>wrap then lines[#lines+1]=cur..',';cur=part else cur=try end
+end
+lines[#lines+1]=cur
+local w,lh=0,imgui.GetTextLineHeight()+D(2)
+for _,s in ipairs(lines)do w=math.max(w,imgui.CalcTextSize(s).x)end
+w=w+pad*2
+local h=#lines*lh+pad*2-D(2)
+local x=math.max(0,math.min(io.MousePos.x+D(14),io.DisplaySize.x-w))
+local y=top+step+D(4)
+if y+h>io.DisplaySize.y then y=top-h-D(4)end
+local prev=curAlpha
+curAlpha=1
+dl:AddRectFilled(V2(x,y),V2(x+w,y+h),u32({0.05,0.05,0.07},0.96),D(6))
+dl:AddRect(V2(x,y),V2(x+w,y+h),u32(T.accent,0.55),D(6),RC_ALL,1)
+for i,s in ipairs(lines)do dl:AddText(V2(x+pad,y+pad+(i-1)*lh),u32(WHITE),s)end
+curAlpha=prev
+popFont(fonts.body)
+end)
+end)
+end
+HH.TR.setup()
 HH.ib=0
 function HH.drawCapBar()
 local sw,sh=getScreenResolution()
@@ -10212,7 +12308,7 @@ ShadowRect(dl,a,b,r,1.2)
 GlowRect(dl,a,b,mid,0.20,r,4,D(2))
 dl:AddRectFilled(a,b,u32(lerpColor(T.bg,T.panel,0.6),0.95),r)
 dl:AddRect(a,b,u32(mid,0.55),r,RC_ALL,1.2)
-local key=(f and f.bindCode)and HH.HirotoBindingName(f.bindCode)or'-'
+local key=HH.bindText(f,'+')or'-'
 local ks=imgui.CalcTextSize(key)
 local kw=math.max(D(24),ks.x+D(14))
 local ka=V2(a.x+(W-kw)/2,a.y+pad)
@@ -10363,7 +12459,7 @@ curAlpha=prevA
 end
 )
 imgui.OnFrame(function()return HH.mapEdit==true end,function()HH.drawMapEditor();HH.plainCursor()end)
-local tabFns={tabHome,tabFeatures,HH.tabSettings,HH.tabReconnect,tabAbout}
+local tabFns={tabHome,tabFeatures,HH.tabSettings,function(w)HH.SK.tabDraw(w)end,HH.tabReconnect,HH.J.tab,tabAbout}
 imgui.OnInitialize(function()
 calcLayout()
 imgui.GetIO().IniFilename=nil
@@ -11852,8 +13948,1349 @@ if not T.accent or not T.accent2 then return end
 HH.safe(HH.labDraw)
 end
 )
+HH.SK={}
+function HH.SK.setup()
+local SK,ffi,memory=HH.SK,HH.ffi,HH.memory
+local C=SK.cfg
+local floor,abs,max,min,sqrt,cos,sin=math.floor,math.abs,math.max,math.min,math.sqrt,math.cos,math.sin
+local band,shl=bit.band,bit.lshift
+pcall(ffi.cdef,'int __stdcall ReadProcessMemory(void*, const void*, void*, unsigned long, unsigned long*);')
+local MODELS,EXT_OFFSET=0xA9B0C8,0xB4E9E0
+local me,one=ffi.cast('void*',-1),ffi.new('uint32_t[1]')
+local function ptr(v)return v>=0x10000 and v<0xFFFF0000 end
+local function peek(addr,buf,n)
+return ptr(addr)and ffi.C.ReadProcessMemory(me,ffi.cast('const void*',addr),buf,n,nil)~=0
+end
+local function u32at(addr)return peek(addr,one,4)and tonumber(one[0])or 0 end
+local calls
+local function game()
+if calls then return calls end
+calls={
+hier=ffi.cast('uint32_t(__cdecl*)(uint32_t)',0x734A40),
+hier2=ffi.cast('uint32_t(__cdecl*)(uint32_t)',0x734B10),
+skin=ffi.cast('uint32_t(__cdecl*)(uint32_t)',0x7C7550),
+bones=ffi.cast('uint32_t(__cdecl*)(uint32_t)',0x7C77E0),
+weights=ffi.cast('uint32_t(__cdecl*)(uint32_t)',0x7C77F0),
+indices=ffi.cast('uint32_t(__cdecl*)(uint32_t)',0x7C7800),
+matrices=ffi.cast('uint32_t(__cdecl*)(uint32_t)',0x7C7810),
+}
+return calls
+end
+local T_REF,refs=ffi.typeof('unsigned long(__stdcall*)(uint32_t)'),{}
+local function ref(tex,method)
+local addr=u32at(u32at(tex)+method*4)
+if not ptr(addr)then return false end
+refs[addr]=refs[addr]or ffi.cast(T_REF,addr)
+refs[addr](tex)
+return true
+end
+local NAMES=[[0 Сиджей|1 Правда|2 Маккер|3 Андре|4 Биг Бэр худой|5 Биг Бэр толстый|6 Эммет|7 Таксист|8 Уборщик|10 Старушка|11 Крупье|12 Богатая дама|13 Уличная девушка|15 Мистер Уиттакер|16 Рабочий аэропорта|17 Бизнесмен|18 Пляжник|19 Диджей|20 Богатый парень|23 BMX|24 Охранник Мэдд Догга|25 Охранник Мэдд Догга|26 Турист с рюкзаком|27 Строитель|28 Наркодилер|29 Наркодилер|30 Наркодилер|31 Сельская жительница|32 Сельский житель|33 Сельский житель|34 Сельский житель|35 Садовник|36 Гольфист|37 Гольфист|42 Джетро|45 Пляжник|49 Змееголов|50 Механик|51 Велосипедист|52 Велосипедист|57 Азиат|58 Азиат|61 Пилот|62 Полковник Фурбергер|63 Проститутка|64 Проститутка|65 Кендл|66 Бильярдист|67 Бильярдист|68 Священник|70 Учёный|71 Охранник|72 Хиппи|73 Хиппи|75 Проститутка|76 Стюардесса|77 Бездомная|78 Бездомный|79 Бездомный|80 Боксёр|81 Боксёр|82 Чёрный Элвис|83 Белый Элвис|84 Синий Элвис|85 Проститутка|86 Райдер в маске|87 Стриптизёрша|90 Бегунья|91 Богатая дама|92 Роллерша|96 Бегун|97 Спасатель|99 Роллер|100 Байкер|102 Баллас|103 Баллас|104 Баллас|105 Грув|106 Грув|107 Грув|108 Вагос|109 Вагос|110 Вагос|111 Русская мафия|112 Русская мафия|113 Босс русской мафии|114 Ацтек|115 Ацтек|116 Ацтек|117 Триада|118 Триада|119 Джонни Синдакко|120 Триада|121 Вьетнамская банда|122 Вьетнамская банда|123 Вьетнамская банда|124 Мафия|125 Мафия|126 Мафия|127 Мафия|128 Фермер|134 Бездомный|135 Бездомный|136 Бездомный|137 Бездомный|138 Пляжница|139 Пляжница|140 Пляжница|141 Бизнес-леди|142 Таксист|143 Варщик|144 Варщик|145 Варщица|146 Варщик|147 Бизнесмен|148 Бизнес-леди|149 Биг Смоук в броне|150 Бизнес-леди|152 Проститутка|153 Прораб|154 Пляжник|155 Работник пиццерии|156 Парикмахер|157 Деревенская|158 Фермер|159 Деревенский|160 Деревенский|161 Фермер|162 Деревенский|163 Вышибала|164 Вышибала|165 Люди в чёрном|166 Люди в чёрном|167 Работник Cluckin Bell|168 Продавец хот-догов|171 Дилер блэкджека|172 Крупье|173 Рифа|174 Рифа|175 Рифа|176 Парикмахер|177 Парикмахер|178 Проститутка|179 Продавец оружия|180 Татуировщик|181 Панк|182 Таксист|187 Бизнесмен|189 Парковщик|190 Барбара|191 Хелена|192 Мишель|193 Кэти|194 Милли|195 Дениз|196 Сельская жительница|197 Сельская жительница|198 Сельская жительница|199 Сельская жительница|200 Деревенский|201 Сельская жительница|202 Деревенский|203 Каратист|204 Каратист|205 Кассир Burger Shot|206 Таксист|207 Проститутка|208 Сюзи|209 Продавец лапши|210 Инструктор лодочной школы|211 Продавщица одежды|212 Бездомный|213 Странный старик|214 Официантка|217 Продавец одежды|219 Богатая дама|220 Таксист|227 Бизнесмен азиат|228 Бизнесмен азиат|230 Бездомный|237 Проститутка|238 Проститутка|239 Бездомный|240 Прокурор|243 Проститутка|244 Стриптизёрша|245 Проститутка|246 Стриптизёрша|247 Байкер|248 Байкер|249 Сутенёр|251 Спасательница|252 Голый парковщик|253 Водитель автобуса|254 Байкер дилер|255 Шофёр лимузина|256 Стриптизёрша|257 Стриптизёрша|258 Хеклер|259 Хеклер|260 Строитель|261 Таксист|262 Таксист|264 Клоун|265 Офицер Тенпенни|266 Офицер Пуласки|267 Офицер Эрнандес|268 Дуэйн|269 Биг Смоук|270 Свит|271 Райдер|272 Босс мафии|273 Ти-Боун|274 Медик|275 Медик|276 Медик|277 Пожарный|278 Пожарный|279 Пожарный|280 Полиция LS|281 Полиция SF|282 Полиция LV|283 Шериф|284 Полиция мотоциклист|285 Спецназ SWAT|286 ФБР|287 Армия|288 Шериф пустыни|289 Зеро|290 Кен Розенберг|291 Кент Пол|292 Сезар|293 Оу Джи Лок|294 Вузи|295 Торено|296 Джиззи|297 Мэдд Догг|298 Каталина|299 Клод|300 Полиция LS|301 Полиция SF|302 Полиция LV|303 Полиция LS без формы|304 Полиция SF без формы|305 Полиция LV без формы|306 Полиция LS девушка|307 Полиция SF девушка|308 Медик девушка|309 Полиция LV девушка|310 Шериф|311 Шериф пустыни]]
+local TYPES={[4]='мужчина',[5]='женщина',[6]='полиция',[17]='дилер',[18]='медик',[19]='пожарный',
+[20]='преступник',[21]='бездомный',[22]='проститутка'}
+for i=7,16 do TYPES[i]='банда'end
+local GIRLS={[306]=true,[307]=true,[308]=true,[309]=true}
+local function lower(s)
+s=s:gsub('[A-Z]',function(c)return string.char(c:byte()+32)end):gsub('\208([\144-\175])',function(c)
+local b=c:byte()
+return b<160 and'\208'..string.char(b+32)or'\209'..string.char(b-32)
+end)
+return(s:gsub('\208\129','\209\145'):gsub('\209\145','\208\181'))
+end
+local OWN=[[Альберт|Амиран|Bathory|Brulyov|Егор Крид|Delorenzy|Edward Bil|Элджей|Eva Elfie|Feduk|Kovalevkiy|Литвин|Maras Shakur|MORGENSHTERN|Хабиб Нурмагомедов|Oxxxymiron|DANTE|ravyazan|ROMERO|Sam Mason|Диана Шурыгина|Farmer|Баста|Ольга Бузова|Дзюба|Иван Ургант|Хованский|Лукашенко|Мэдисон|Нойс МС|Паша Техник|Ресторатор|Ричи|Саша Грей|Юрий Дудь|Снеговик-смерть|Эльф|Farmer Новый Год|Дед мороз|Йода|Леший|Дед Мороз 2|Олень|Пингвин|Снегурочка|Футба|Эльф 2|Джентельмен|Джентельмен|Джентельмен|Джентельмен|Джентельмен|Джентельмен|Майнкрафт|Майнкрафт|Майнкрафт|Майнкрафт|Майнкрафт|Майнкрафт|Майнкрафт|Майнкрафт|Майнкрафт|Майнкрафт|Навальный|Путин|Железный человек|Человек-Паук|Веном|Капитан Америка|Бэтмен|Анонимус|Кролик 1|Кролик 2|Кролик 3|Кролик 4|Кролик 5|Кролик Farmer|Аль Пачино|Брэд Питт|Леонардо Ди Каприо|Вин Дизель|Киану Ривз|Илон Маск|Роберт Дауни-младший|Арнольд Шварценеггер|Джейсон Стейтем|Квентин Тарантино|Сильвестр Сталлоне|Томас Шелби|Том Харди|Майк Тайсон|Канье Уэст|Конор Макгрегор|Джон Траволта|Джордж Клуни|Марк Цукерберг|Дуэйн Джонсон|Николас Кейдж|Уилл Смит|Аарон Пол|Брэдли Купер|Уиллем Дефо|Крис Эванс|Райан Гослинг|Чарли Ханнэм|Праздничный костюм №1|Праздничный костюм №2|Праздничный костюм №3|Праздничный костюм №4|Праздничный костюм №5|Праздничный костюм №6|Праздничный костюм №7|Праздничный костюм №8|Праздничный костюм №9|Праздничный костюм №10|Джэки Чан|Мэттью Макконахи|Мэтт Деймон|Морган Фримен|Ченнинг Татум|Пол Уокер (Офицер года)|Элайджа Вуд|Halloween #1|Halloween #2|Halloween #3|Halloween #4|Halloween #5|Halloween #6|Halloween #7|Хасбулла|Человек-Тыква|Маскхалат(Ж)|Маскхалат(М)|PUBG (Кролик)|PUBG (Camo multicolored)|PUBG (Кимано)|PUBG (Camo yellow)|PUBG (Doom slayer)|PUBG (Huntsman)|PUBG (Ninja)|PUBG (Captain)|Новогодний бомж #1|Новогодний бомж #2|Новогодний бомж #3|Новогодний бомж #4|Новогодний бомж #5|Помощник Санты|Гринч|Маленький Билл|Санта|Новогодние ролики #1|Новогодние ролики #2|Новогодние ролики #3|Новогодние ролики #4|Король Автобазара #1|Король Автобазара #2|Король Кладов|Король Фермы ресурсов|Король Рынка|Король Шахты|Джакс|Лю Кенг|Нуб Сайбот|Соня Блейд|Шанг Цунг|Рейден|Скорпион|Саб Зиро|Мужчина|Мужчина|Мужчина|Мужчина|Мужчина|Парень|Парень|Парень|Мужчина|Парень KeyPOP|Мужчина|Мужчина|Мужчина|Старик|Женщина|Женщина|Женщина|Женщина|Женщина|Женщина|Ловец авто|Ловец домов|Бездомный #1|Бездомный #2|Бездомный #3|Коби Брайант|Цыпленок|Кристиано|Месси|Овечкин|Усик|Зеленский|Normal Ped|Normal Ped|Normal Ped|Normal Ped|Normal Ped|Normal Ped|Oriental Ped|Oriental Ped|Oriental Ped|Oriental Ped|Oriental Ped|Oriental Ped|Drug Dealer|Drug Dealer|Drug Dealer|Drug Dealer|Drug Dealer|Drug Dealer|Homeless|Homeless|Homeless|Homeless|Homeless|Homeless|Hillbilly|Hillbilly|Hillbilly|Hillbilly|Hillbilly|Hillbilly|VC - Таксист 1|VC - Таксист 2|VC - Pierre La Ponce|VC - Alex Shrub|VC - Avery Carrington|VC - Street Girl|VC - Cougar|VC - Biker|VC - Hotdog/Chilli Dog Vendor|VC - Stephen Scott|VC - Diaz|VC - Beach Visitor|VC - Lance Vance|VC - Candy Suxxx|VC - Dick|VC - Jezz Torrent|VC - Ken Rosenberg|VC - Mercedes Cortez|VC - Psycho Killer|VC - Tommy Vercetti|VC - Worker|VC - Construction Worker|VC - Construction Worker|VC - Stripper|VC - Normal Ped|VC - Normal Ped|VC - Beach Visitor|Билли Херрингтон|Бездомный|Бездомный|Гражданский|Деревенщина|Classic Normal Ped|Classic Homeless|Classic Homeless|Classic Hillbilly|Classic Hillbilly|Гражданский|Ночная бабочка|Bagwell|Илья Васильев|Ирина|Hasdasok|Franzesco|Conor|Косовский|Truth Tidex|Sindacco Tidex|The Mafia Tidex|Эльфийка|Zombie Dwayn|Zombie Valet|Zombie Ped|Зомби Хасбулла|Зомби Томас Шелби|Кукла Билли|The Pig|The Pig 2|Оборотень|Орк|Zombie Sindacco|Zombie Jethro|Zombie Wu Zi Mu|Zombie Clown|Суккуб|Zombie Ped|Палпатин|Призрак|Бигфут|Твисти|Фредди|Джейсон Вурхиз|Мумия|Zombie Girl|Zombie Man 1|Zombie Man 2|Zombie Man 3|Zombie Man 4|Gimpy Diffuse|Кожаное лицо|Пещерный червь|Свиное рыло|Человек-Ящерица|Человек-Ящерица|Тревор|Тёмный эльф|Леший|Светлый эльф|Курица|Снеговик|Снеговик|Снеговик|Люси|Ребекка|Дэвид Мартинез|Дора (Офицер года)|Мейби Бейби|Ведьма|Уэенсдей Аддамс [1991]|Харли Квин|Крик|Алиса Лидделл|Геральт|Цири|Джинкс|Уэенсдей Аддамс [2022]|Админ-1 [Ж]|Админ-2 [Ж]|Админ-1 [М]|Админ-2 [М]|Админ-3 [М]|Админ-4 [М]|Админ-5 [М]|Админ-6 [М]|Охрана-1|Охрана-2|Охрана-3|Охрана-4|Вилли Вонка|Снегурочка|Северус Снегг|Рон Уизли|Люцифер|Гермиона Грейнджер|Гарри Поттер|Хагрид|Драко Малфой|Арагорн|Патрик Бэйтман|Гэндальф|Дмитрий Гордон|Генсель|Джонни|Купидон|Леголас|Синий Робот|Красный Робот|Белый Робот|Иосиф Сталин|Дерек|Тайлер Дёрден|Саша Белый|Данила Багров|Егор Летов|Сергей Мавроди|Скала|Виктор Цой|Mihanika69|Оби-Ван Кеноби|Дарт Вейдер|Умпа-лумп|Йеннифэр|Левая|Правая|Гробовщик|Крис Джерико|Triple H|Халк Хоган|Шон Майклз|Шалтай-Болтай|Джон Сина|Кот в сапогах|Доктор Браун|Хикки|Belleniko|Рома Дит|Слава Дворецков|Эрнесто Шоу|Горшок|Норо|Quincy Ney|Kevin Seagers|Артём Усатенко|Артур Морган|Big Baby Tape|Нико Беллик|Браток|Конор|Дейенерис|Билли Айлиш|Рик Граймс|Джоэл|Кратос|Леви|Алекс Мерсер|Mia|Рэйзор|Джонни Сильверхенд|Джон Сноу|Трисс Меригольд|Витя АК|Бандит|Майор Дегтярёв|Череп (Долговец)|Карл Гейзенберг|Стрелок (Меченый)|Наташа (НА-Т256)|Пенёк|Сидорович|Вова (ВОВ-А6)|Странник|Уолтер Уайт|Хранитель|Advance Girl|Diamond Girl|Advance Man|Diamond Man|Элли|Собака Катсу|Джо Байден|Бамблби|Демогоргон|Оптимус Прайм|Пророк Санбой|Шэгги|Шуфутинский|Велма|Большой Зомби|Скуби-Ду|Скуби-Ду Хэллоуин|Оборотень|SWAT (Ж)|Homeless|Homeless|Homeless|Homeless|Homeless|Homeless|Бет Смит|Большой Огр|Гном|Гоблин 1|Гоблин 2|Гоблин 3|Гринч|LMIKE|Морти|Рождественский олень|Осёл|Рик|Maras Rofls|Йети|Фиона (Огр)|Фиона|Шрек (Огр)|Шрек|Серый Волк|Адидас|Лорд Фаркуад|Секс-робот|Джизли|Марат|Пальто|Птичь|Саммер|Аура|Аза|Крэкшот|Карась|Годжо Сатору|Мидас|Сотрудник налоговой 1|Сотрудник налоговой 2|Ниндзя|Пили|Каменный голем|Дикая Кошка|Ирина|Тоф Бейфонг|Аанг|Зуко|[PUBG] Женщина 1|[PUBG] Мужчина 1|Пурпурный Кибернетик|Розовая Загадка|Аска Лэнгли|Аянами Рей|Mellstroy|Anti-Cuddle Sarah|Аркейн Ви|Castor|CRZ-8|Doggo|Fallen Love Ranger|Кролик 1|Кролик 2|Кролик 3|Чужой|Маршмеллоу|Малфой|Гига Кот|Саша Белый|Пчела|Фил|Космос|Давидыч|Академик|Мистер Бист|Влад A4|Гуль|Люси|Хоумлендер|Гослинг Шейх|Девушка в хиджабе|Бокстонский бомж|Калифорниский бомж|Манекен|Гена Букин|Фенни Лирст|Франклин Клинтон|Гоуст|Ися|Катсу|Sam Mason Военный|Майкл Де Санта|Коннор Военный|Обезьяна Филл|Томми Версетти|Павел Дуров|Хиток|Судья|Коннор|Сыендук|Большой бомж 1|Большой бомж 2|Большой бомж 3|Арабский Шейх|Антоха|Аквамен|Битлджус|Спецназовец|Джек Воробей скелет|Денджи|Дэдпул|Дворецкий|Фостер|Бомж охотник|Сиджей охотник|Пончик охотник|Стэндз охотник|Хайд|Датишного (Еврея)|Колян|Михаил Круг|Культист|Лего-человечек|Леший|Джек Воробей|Шериф|Слендермен|Вован|Росомаха|Энит|Лариса|Макима|Уэнсдэй в форме|Пауэр|Дерил Диксон|Шито|Санта Клаус|Крыто|Корыто|Джек рождественский|Джек|Салли|Мумми|Бугимен|Анти-маг|Войд|Фантом Лансер|Пудж|Ринг мастер|Инвокер|Леорик|Анти-маг Вэй|Ланая|Марси|Рилай|Тракса аркана|Джокер|Супермен|Бегемот|Убитый ребенок|Мэр|Харли Квин|Хикки Истока|Рабочий|Рабочая|Фермер Истока|Наряд Хикки 1|Наряд Хикки 2|Наряд Хикки 3|Наряд Хикки 4|Наряд Хикки 5|Бабка цветочек|Бабка матрена|Бульвар Депо|Дива|Парадийный Трамп|Фейс|Грибы 1|Грибы 2|Бледный из Пошлой Молли|Нагиев|Николай Василенко|Девочка зайка|Славик|Фараон|Марси|Новый Ник|Зайка Джуди|Школьница|Школьник|Ларин|Армейский пончик|Призрачный гонщик|Квадратный футболист|Квадратный фермер|Квадратный житель|Квадратная курица|Квадратная курица большая|Джек Роллер|Оксана Чемпионка|ЛП Кошкоробо-девочка|ЛП Девушка кибер|ЛП парень в бомбере|ЛП девушка в панаме|ЛП Панк|Байкер в прошлом|ЛП Хот-догер|ЛП кошкодевочка|ЛП парень в маске|ЛП парень в панаме|ЛП Робо-кошка|ЛП Робо-питомец|Военный бомж 1|Военный бомж 2|Анимешная-эмо девочка|Толстый зловещий зомби|Худой зловещий зомби|Дейви Джонс|Пиратка с красной банданой|Пират в красном плаще|Пират с крюком|Пиратка в черном платье|Пиратка в сапогах|Демонический босс|Айс Куб|THE NOTORIOUS B.I.G|Тупак|Лок Дог|Асап Роки|Дон Корлеоне|XXXTentacion|Мачете|Снуп Дог|Альтушка|Карлик грув|Карлик вагос|Голем|Уоткин|Йоланди|Скуф|Сахур|Шпиониро Голубино|Умный человек в очках|Грогу (Малыш Йода)|Космодесантник|Кот из Stray|Космо Farmer|Грут|Думгай|Космонавт Pray|Звёздный офицер Хикка|Бомж Космонавт 1|Бомж Космонавт 2|Человек-муравей|Человек-муравей уменьшенная версия|Mary|Пришелец босс|Мелкий пришелец|Райден|Суидни Суини|Космо Farmer уменьш|Кровавый Ангел|Бомж Космонавт 3|Космическая хикка|Человек-муравей увеличенная версия|Мальчик на лодке|Трон|Оборотень|Арагорн|Гатс|Гимли|Галадреель|Фродо|Гендальф|Голум|Секретарша|Видеоблогер|Оборотень-человек|Охотник на вампиров|Play Boi Carti|Зомби 1(без головы)|Зомби 2(без головы)|Зомби 3(без головы)|Скелет с тыквенной головой|Монтгомери|Скелет|Доктор Франкенштейн|Влад Дракула|Франкенштейн|Ван Хельсинг|Воинственная нежить|Петух Ван Хельсинга|Сабрина|Безумный Дракула [Истинная форма]|Призрак|Воинственная нежить|Франкенштейн|Зомби 1|Зомби 2|Зомби 3|T-60 Power Armor Base|T-60 Black Ops|T-60 Red Rocket|Глент|Фрирен|Молодой лесоруб|Григорий|Новогодний Филип|Верка Сердючка|БоДжек Редкость 6|Викинг|Чубрик|Дед Мороз|Эльф|Алекс из Сампа|Арнольд из Сампа|Наследник Дома|Заблокированный Роблокс|Алекс из Сампа Police|Арнольд из Сампа Police|Каноне|Старк|БоДжек Редкость 5|БоДжек Редкость 4|БоДжек Редкость 3|БоДжек Редкость 2|БоДжек Редкость 1|Пятерка|Пол Уокер (На дежурстве)|Хэнк Арбалет|Хэнк Арбалет (большой)|Дора (На дежурстве)|Новая Джуди|Полли из Бирмингема|Шелби личной Персоной|BIG HUSLER|Shadow Moon|Маска|Неподражаемый Клерк|Иллюминат Кардинал|Иллюминат Архитектор|CEO|Вайфу|Goose Man Black|Goose Man White|Goose Girl Pink|Goose Girl Black|Зек 1 (мужской)|Зек 2 (мужской)|Зек 3 (мужской)|Зек 1 (женский)|Чед|Стейси|Спортик|Punk Boy|Punk Girl|Мёртвый Шериф|Гоблин|Cash|Stalker Green|Зомби Банкир|Табакошка|Shawn Blue|Snowman|Snowgirl]]
+local KNOWN='312 313 314 315 316 317 318 319 329 332 340 382 383 398 399 795 796 797 798 799 907 908 1206 1326 1573 1699 2883 2884 3136 3137 3138 3139 3140 3141 3142 3143 3144 3145 3146 3147 3148 3149 3150 3151 3152 3153 3154 3159 3160 3161 3162 3163 3164 3165 3166 3176 3177 3179 3180 3181 3182 3183 3184 3185 3186 3188 3189 3190 3191 3192 3225 3226 3227 3228 3229 3230 3231'
+local FIXED={[17484]=357,[18131]=358,[18132]=358+1,[18133]=358+2,[18134]=358+3,[18135]=358+4,[18136]=358+5}
+do
+local n=0
+for id in KNOWN:gmatch('%d+')do n=n+1;FIXED[tonumber(id)]=n end
+end
+local LAT={}
+do
+local r={'а','a','б','b','в','v','г','g','д','d','е','e','ё','e','ж','j','з','z','и','i','й','i','к','k','л','l','м','m',
+'н','n','о','o','п','p','р','r','с','s','т','t','у','u','ф','f','х','h','ц','ts','ч','ch','ш','sh','щ','sh','ъ','',
+'ы','i','ь','','э','e','ю','iu','я','ia'}
+for i=1,#r,2 do LAT[r[i]]=r[i+1]end
+end
+local SAME={'dj','j','zh','j','kh','h','tsh','c','tch','c','ch','C','sch','S','sh','S','ck','k','ph','f','th','t','x','ks','w','v','y','i','q','k','c','k','z','s'}
+local function sound(s)
+s=lower(s):gsub('[\208\209][\128-\191]',LAT):gsub('[^a-z0-9]','')
+for i=1,#SAME,2 do s=s:gsub(SAME[i],SAME[i+1])end
+s=s:gsub('(.)%1+','%1')
+return s,s:sub(1,1)..s:sub(2):gsub('[aeiou]','')
+end
+local function pretty(s)
+s=s:gsub('[_%-]+',' '):gsub('(%a)(%d)','%1 %2')
+return(s:gsub('(%a)(%a*)',function(a,b)return a:upper()..b end))
+end
+local function modelFiles()
+local out,dir,files={},getGameDirectory and getGameDirectory()or'.',{}
+local function add(p)files[#files+1]=p end
+for _,d in ipairs({'\\SAMP\\','\\data\\','\\models\\','\\arizona\\'})do
+pcall(function()
+local h,name=findFirstFile(dir..d..'*.ide')
+while h and name do
+add(dir..d..name)
+name=findNextFile(h)
+end
+if h then findClose(h)end
+end)
+end
+if#files==0 then add(dir..'\\SAMP\\SAMP.ide');add(dir..'\\SAMP\\peds_2.ide');add(dir..'\\data\\peds.ide')end
+for _,p in ipairs(files)do
+local f=io.open(p,'rb')
+local s=f and f:read('*a')
+if f then f:close()end
+if s then
+local peds=false
+for line in s:gmatch('[^\r\n]+')do
+local word=line:match('^%s*(%a+)%s*$')
+if word then peds=word:lower()=='peds'
+elseif peds then
+local id,name=line:match('^%s*(%d+)%s*,%s*([%w_%-]+)')
+if id then out[tonumber(id)]=name end
+end
+end
+end
+coroutine.yield()
+end
+return out
+end
+local function nameOwn(own)
+local file=modelFiles()
+local ru={}
+for s in OWN:gmatch('[^|]+')do
+local full,bones=sound(s)
+local w={}
+for t in s:gsub('%b[]',''):gsub('%b()',''):gmatch('[^%s%-#№]+')do
+local a,b=sound(t)
+if#b>=4 then w[#w+1]=b end
+end
+ru[#ru+1]={name=s,full=full,bones=bones,words=w,num=s:match('%d+')}
+end
+local pairs_={}
+for i,it in ipairs(own)do
+it.file=file[it.id]
+local fix=FIXED[it.id]
+if fix then pairs_[#pairs_+1]={i,fix,1000}
+elseif it.file then
+local full,bones=sound(it.file)
+for k,r in ipairs(ru)do
+local v=0
+if#full>=3 and full==r.full then v=#full*2+6
+elseif#bones>=4 and bones==r.bones then v=#bones*2+2
+elseif#r.bones>=4 and bones:find(r.bones,1,true)then v=#r.bones
+elseif#bones>=4 and r.bones:find(bones,1,true)then v=#bones
+else for _,t in ipairs(r.words)do if bones:find(t,1,true)then v=max(v,#t)end end end
+local d=it.file:match('%d+')
+if v>0 and d and r.num and tonumber(d)~=tonumber(r.num)then v=0 end
+if v>0 then pairs_[#pairs_+1]={i,k,v}end
+end
+end
+if i%8==0 then coroutine.yield()end
+end
+local last
+for q,p in ipairs(pairs_)do
+p.sum=p[3]
+for z=1,q-1 do
+local o=pairs_[z]
+if o[1]<p[1]and o[2]<p[2]then
+local gap=abs(p[1]-o[1]-p[2]+o[2])
+local s=o.sum+p[3]+(gap==0 and 3 or-1-min(8,gap/8))
+if s>p.sum then p.sum,p.prev=s,o end
+end
+end
+if not last or p.sum>last.sum then last=p end
+if q%64==0 then coroutine.yield()end
+end
+local n,used,next_=0,{},nil
+local function give(i,k,how)
+own[i].ru,own[i].how=ru[k].name,how
+used[k]=true;n=n+1
+end
+while last do
+give(last[1],last[2],last[3]>=1000 and'номер'or'имя')
+if next_ and next_[1]-last[1]==next_[2]-last[2]then
+for q=1,next_[1]-last[1]-1 do give(last[1]+q,last[2]+q,'порядок')end
+end
+next_,last=last,last.prev
+end
+for i,it in ipairs(own)do
+if it.file and not it.ru then
+local full,bones=sound(it.file)
+for k,r in ipairs(ru)do if not used[k]and(#full>=4 and full==r.full or#bones>=5 and bones==r.bones)then give(i,k,'имя');break end end
+end
+end
+end
+SK.list,SK.byId={},{}
+local array
+local function findArray()
+local code=ffi.new('uint8_t[96]')
+for _,f in ipairs({0x4C59F0,0x4C59B0,0x4C5940})do
+if peek(f,code,96)then
+for i=0,88 do
+if code[i]==0x8B and band(code[i+1],0xC7)==0x04 and band(code[i+2],0xC7)==0x85 then
+local a=code[i+3]+code[i+4]*256+code[i+5]*65536+code[i+6]*16777216
+if ptr(a)and ptr(u32at(u32at(a+7*4)))then return a end
+end
+end
+end
+end
+return MODELS
+end
+local function info(id)return array and u32at(array+id*4)or 0 end
+local function scan()
+array=findArray()
+local ped=u32at(info(7))
+if not ptr(ped)then return end
+local names={}
+for id,name in NAMES:gmatch('(%d+) ([^|]+)')do names[tonumber(id)]=name end
+local N=1024
+local block,mi,seen=ffi.new('uint32_t[?]',N),ffi.new('uint32_t[17]'),{}
+local found={}
+for from=0,64512,N do
+if not peek(array+from*4,block,N*4)then
+if from>=20480 then break end
+for i=0,N-1 do block[i]=u32at(array+(from+i)*4)end
+end
+for i=0,N-1 do
+local p,id=tonumber(block[i]),from+i
+if ptr(p)and not seen[p]and id~=74 and u32at(p)==ped and peek(p,mi,68)and(id==0 or not isModelInCdimage or isModelInCdimage(id))then
+seen[p]=true
+local t=tonumber(mi[10])
+local it={id=id,type=t,girl=t==5 or t==22 or GIRLS[id]or false,own=id>311}
+it.key=u32at(p+4)
+found[#found+1]=it
+end
+if i%64==63 then coroutine.yield()end
+end
+end
+local own={}
+for _,it in ipairs(found)do if it.own then own[#own+1]=it end end
+local ok,err=pcall(nameOwn,own)
+if not ok then print('[HirotoHelper] названия скинов: '..tostring(err))end
+for _,it in ipairs(found)do
+it.name=names[it.id]or it.ru or it.file and pretty(it.file)or it.own and(it.girl and'Arizona, девушка'or'Arizona')or it.girl and'Девушка'or'Мужчина'
+it.hay=lower(it.id..' '..it.name..' '..(it.file or'')..' '..(TYPES[it.type]or'')..(it.own and' arizona аризона'or''))
+SK.byId[it.id]=it
+end
+SK.list=found
+SK.rev=(SK.rev or 0)+1
+SK.ready=true
+end
+local function inv(m,o)
+local x,y,z=m[o+12],m[o+13],m[o+14]
+return-(x*m[o]+y*m[o+1]+z*m[o+2]),-(x*m[o+4]+y*m[o+5]+z*m[o+6]),-(x*m[o+8]+y*m[o+9]+z*m[o+10])
+end
+local function norm(x,y,z)
+local l=sqrt(x*x+y*y+z*z)
+if l<1e-6 then return 0,0,0,0 end
+return x/l,y/l,z/l,l
+end
+local function turn(ax,ay,az,bx,by,bz)
+local vx,vy,vz=ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx
+local c=ax*bx+ay*by+az*bz
+if c<-0.999 then return nil end
+local k=1/(1+c)
+return{vx*vx*k+c,vx*vy*k-vz,vx*vz*k+vy,vy*vx*k+vz,vy*vy*k+c,vy*vz*k-vx,
+vz*vx*k-vy,vz*vy*k+vx,vz*vz*k+c}
+end
+local function readGeometry(geo,M)
+local g=ffi.new('uint32_t[24]')
+if not peek(geo,g,96)then return'geometry'end
+local nt,nv,mats,nm=tonumber(g[4]),tonumber(g[5]),tonumber(g[8]),tonumber(g[9])
+if band(g[2],0x01000000)~=0 or nt<1 or nt>60000 or nv<3 or nv>60000 or nm<1 or nm>256 then return'size'end
+local mt=ffi.new('uint32_t[7]')
+if not peek(tonumber(g[23]),mt,28)then return'morph'end
+local v,n,uv=ffi.new('float[?]',nv*3),ffi.new('float[?]',nv*3),ffi.new('float[?]',nv*2)
+if not peek(tonumber(mt[5]),v,nv*12)then return'vertices'end
+local hasN=peek(tonumber(mt[6]),n,nv*12)
+local hasUV=g[7]>0 and peek(tonumber(g[13]),uv,nv*8)
+local ext,seen=u32at(EXT_OFFSET),{}
+local function paint(m)
+if seen[m]then return seen[m]end
+local d=ffi.new('uint32_t[2]')
+local ok=peek(m,d,8)
+local t=ok and hasUV and tonumber(d[0])or 0
+local raster=ptr(t)and u32at(t)or 0
+local d3d=ptr(raster)and ext>0 and u32at(raster+ext)or 0
+local at
+if ptr(d3d)then
+local fa=u32at(t+0x50)
+local au,av=band(bit.rshift(fa,8),15),band(bit.rshift(fa,12),15)
+if au<1 or au>4 then au=1 end
+if av<1 or av>4 then av=au end
+for k,have in ipairs(M.tex)do if have==d3d and M.edge[k][1]==au and M.edge[k][2]==av then at=k end end
+if not at and ref(d3d,1)then at=#M.tex+1;M.tex[at],M.edge[at]=d3d,{au,av}end
+end
+if not at then
+local c=ok and tonumber(d[1])or 0xFFFFFFFF
+at=#M.tex+1
+M.edge[at]={3,3}
+M.tex[at],M.col[at]=false,{band(c,255),band(bit.rshift(c,8),255),band(bit.rshift(c,16),255)}
+end
+seen[m]=at
+return at
+end
+local function pieces()
+local h=ffi.new('uint32_t[4]')
+local at=tonumber(g[21])
+if not peek(at,h,16)then return end
+local cnt,strip=band(tonumber(h[1]),0xFFFF),band(tonumber(h[0]),1)~=0
+if cnt<1 or cnt>256 or h[2]<3 or h[2]>200000 or h[3]>65536 then return end
+local ms=ffi.new('uint32_t[?]',cnt*3)
+if not peek(at+16+tonumber(h[3]),ms,cnt*12)then return end
+local total=0
+for i=0,cnt-1 do
+local n=tonumber(ms[i*3+1])
+if n>200000 then return end
+total=total+n
+end
+local out,mat,k=ffi.new('uint16_t[?]',total*4+4),{},0
+for i=0,cnt-1 do
+local n=tonumber(ms[i*3+1])
+if n>=3 then
+local ix=ffi.new('uint16_t[?]',n)
+if not peek(tonumber(ms[i*3]),ix,n*2)then return end
+for q=0,n-3,strip and 1 or 3 do
+local a,b,c=ix[q],ix[q+1],ix[q+2]
+if strip and q%2==1 then b,c=c,b end
+if a>=nv or b>=nv or c>=nv then return end
+if a~=b and b~=c and a~=c then
+out[k*4],out[k*4+1],out[k*4+2],out[k*4+3]=a,b,c,i
+k=k+1
+end
+end
+end
+mat[i]=tonumber(ms[i*3+2])
+end
+if k==0 then return end
+return out,k,mat
+end
+local tr,cnt,mat=pieces()
+if not tr then
+tr,cnt,mat=ffi.new('uint16_t[?]',nt*4),nt,{}
+local list=ffi.new('uint32_t[?]',nm)
+if not peek(tonumber(g[11]),tr,nt*8)or not peek(mats,list,nm*4)then return'triangles'end
+for i=0,nm-1 do mat[i]=tonumber(list[i])end
+end
+nt=cnt
+local tex={}
+for i,m in pairs(mat)do tex[i]=paint(m)end
+return nil,{nt=nt,nv=nv,v=v,n=n,hasN=hasN,uv=uv,tr=tr,tex=tex,geo=geo}
+end
+local function readSkin(clump,G,M)
+local f=game()
+local skin=f.skin(G.geo)
+if skin==0 then return false end
+local hier=f.hier(clump)
+if hier==0 then hier=f.hier2(clump)end
+if hier==0 then return false end
+local h=ffi.new('uint32_t[5]')
+if not peek(hier,h,20)then return false end
+local nb=f.bones(skin)
+if nb<8 or nb>128 or h[1]~=nb then return false end
+local nodes,mat=ffi.new('int32_t[?]',nb*4),ffi.new('float[?]',nb*16)
+G.w,G.b=ffi.new('float[?]',G.nv*4),ffi.new('uint8_t[?]',G.nv*4)
+if not(peek(tonumber(h[4]),nodes,nb*16)and peek(f.matrices(skin),mat,nb*64)
+and peek(f.weights(skin),G.w,G.nv*16)and peek(f.indices(skin),G.b,G.nv*4))then return false end
+local at={}
+for i=0,nb-1 do at[nodes[i*4]]=i end
+local function joint(tag)if at[tag]then return inv(mat,at[tag]*16)end end
+local px,py,pz=joint(1)
+local hx,hy,hz=joint(5)
+local lx,ly,lz=joint(32)
+local rx,ry,rz=joint(22)
+if not(px and hx and lx and rx)then return false end
+local ux,uy,uz,ul=norm(hx-px,hy-py,hz-pz)
+local sx,sy,sz=lx-rx,ly-ry,lz-rz
+local k=sx*ux+sy*uy+sz*uz
+local sl
+sx,sy,sz,sl=norm(sx-ux*k,sy-uy*k,sz-uz*k)
+if ul<0.05 or sl<0.02 then return false end
+local fx,fy,fz=sy*uz-sz*uy,sz*ux-sx*uz,sx*uy-sy*ux
+local ax,ay,az=joint(43)
+local bx,by,bz=joint(44)
+if ax and bx and(bx-ax)*fx+(by-ay)*fy+(bz-az)*fz<-0.005 then fx,fy,fz=-fx,-fy,-fz end
+M.axes={sx,sy,sz,ux,uy,uz,fx,fy,fz}
+G.arm={}
+for side=1,2 do
+local base,out=side==1 and 22 or 32,side==1 and-1 or 1
+local jx,jy,jz=joint(base)
+local ex,ey,ez=joint(base+1)
+if ex then
+local dx,dy,dz,dl=norm(ex-jx,ey-jy,ez-jz)
+local a=0.20
+local tx,ty,tz=norm(-ux*cos(a)+sx*out*sin(a),-uy*cos(a)+sy*out*sin(a),-uz*cos(a)+sz*out*sin(a))
+local R=dl>0 and turn(dx,dy,dz,tx,ty,tz)
+if R then
+for t=base,base+4 do if at[t]then G.arm[at[t]]={R,jx,jy,jz}end end
+end
+end
+end
+return true
+end
+local function wrap(M)
+local E,uv,tr,mt=0.004,M.uv,M.tr,M.mt
+local any=false
+for t=0,M.nt*3-1 do
+local i=tr[t]*2
+local a,b=uv[i],uv[i+1]
+if a<-E or a>1+E or b<-E or b>1+E then any=true;break end
+end
+if not any then return end
+local vcap,tcap=M.nv*2+256,M.nt*2+256
+local V,T,K=ffi.new('float[?]',vcap*8),ffi.new('uint16_t[?]',tcap*3),ffi.new('uint8_t[?]',tcap)
+local nv,nt,same=0,0,{}
+local function point(x,y,z,nx,ny,nz,a,b)
+if nv>=vcap then
+local big=ffi.new('float[?]',vcap*16)
+ffi.copy(big,V,vcap*32);V,vcap=big,vcap*2
+end
+local o=nv*8
+V[o],V[o+1],V[o+2],V[o+3],V[o+4],V[o+5],V[o+6],V[o+7]=x,y,z,nx,ny,nz,a,b
+nv=nv+1
+return nv-1
+end
+local function face(a,b,c,m)
+if nt>=tcap then
+local t2,k2=ffi.new('uint16_t[?]',tcap*6),ffi.new('uint8_t[?]',tcap*2)
+ffi.copy(t2,T,tcap*6);ffi.copy(k2,K,tcap);T,K,tcap=t2,k2,tcap*2
+end
+T[nt*3],T[nt*3+1],T[nt*3+2],K[nt]=a,b,c,m
+nt=nt+1
+end
+local function inside(v,k,mode)
+if mode>=3 then return min(1,max(0,v))end
+v=min(1,max(0,v-k))
+if mode==2 and k%2==1 then v=1-v end
+return v
+end
+local function range(a,b,c,mode)
+local lo,hi=floor(min(a,b,c)+E),math.ceil(max(a,b,c)-E)
+if mode>=3 then lo,hi=min(1,max(-1,lo)),max(0,min(2,hi))end
+hi=max(hi,lo+1)
+if hi-lo>24 then hi=lo+1 end
+return lo,hi
+end
+local function slice(P,f,at,s)
+local out,n={},#P
+for i=1,n do
+local a,b=P[i],P[i%n+1]
+local da,db=(a[f]-at)*s,(b[f]-at)*s
+if da>=0 then out[#out+1]=a end
+if da>0 and db<0 or da<0 and db>0 then
+local k,c=da/(da-db),{}
+for q=1,8 do c[q]=a[q]+(b[q]-a[q])*k end
+out[#out+1]=c
+end
+end
+return out
+end
+local total=M.nv
+local function whole(i,a,b,m,mu,mv)
+local key=i+total*((a+4096)+8192*((b+4096)+8192*m))
+local at=same[key]
+if not at then
+local o=i*3
+at=point(M.p[o],M.p[o+1],M.p[o+2],M.n[o],M.n[o+1],M.n[o+2],inside(uv[i*2],a,mu),inside(uv[i*2+1],b,mv))
+same[key]=at
+end
+return at
+end
+local function corner(i)
+return{M.p[i*3],M.p[i*3+1],M.p[i*3+2],M.n[i*3],M.n[i*3+1],M.n[i*3+2],uv[i*2],uv[i*2+1],i}
+end
+for t=0,M.nt-1 do
+local i,j,k,m=tr[t*3],tr[t*3+1],tr[t*3+2],mt[t]
+local e=M.tex[m]and M.edge[m]
+local u0,u1,v0,v1,mu,mv=0,1,0,1,3,3
+if e then
+mu,mv=e[1],e[2]
+u0,u1=range(uv[i*2],uv[j*2],uv[k*2],mu)
+v0,v1=range(uv[i*2+1],uv[j*2+1],uv[k*2+1],mv)
+end
+if u1-u0==1 and v1-v0==1 then
+face(whole(i,u0,v0,m,mu,mv),whole(j,u0,v0,m,mu,mv),whole(k,u0,v0,m,mu,mv),m)
+else
+local function keep(c,a,b)
+local i=c[9]
+if not i then return point(c[1],c[2],c[3],c[4],c[5],c[6],inside(c[7],a,mu),inside(c[8],b,mv))end
+return whole(i,a,b,m,mu,mv)
+end
+local A={corner(i),corner(j),corner(k)}
+for a=u0,u1-1 do
+local P=A
+if a>u0 then P=slice(P,7,a,1)end
+if a<u1-1 and#P>2 then P=slice(P,7,a+1,-1)end
+if#P>2 then
+for b=v0,v1-1 do
+local Q=P
+if b>v0 then Q=slice(Q,8,b,1)end
+if b<v1-1 and#Q>2 then Q=slice(Q,8,b+1,-1)end
+if#Q>2 then
+local f,g=keep(Q[1],a,b),keep(Q[2],a,b)
+for q=3,#Q do
+local h=keep(Q[q],a,b)
+face(f,g,h,m);g=h
+end
+end
+end
+end
+end
+end
+if nv>60000 then return end
+end
+M.nv,M.nt,M.tr,M.mt=nv,nt,T,K
+M.p,M.n,M.uv=ffi.new('float[?]',nv*3),ffi.new('float[?]',nv*3),ffi.new('float[?]',nv*2)
+for i=0,nv-1 do
+local o=i*8
+for q=0,2 do M.p[i*3+q],M.n[i*3+q]=V[o+q],V[o+3+q]end
+M.uv[i*2],M.uv[i*2+1]=V[o+6],V[o+7]
+end
+end
+local function build(id)
+local mi=info(id)
+local clump=ptr(mi)and u32at(mi+0x1C)or 0
+if not ptr(clump)or band(u32at(clump),255)~=2 then return nil,'clump'end
+local M={tex={},col={},edge={},id=id}
+local parts,link,guard={},u32at(clump+8),0
+while ptr(link)and link~=clump+8 and guard<16 do
+local geo=u32at(link-0x40+0x18)
+if ptr(geo)then
+local err,G=readGeometry(geo,M)
+if G then
+local ok,r=pcall(readSkin,clump,G,M)
+if not ok or not r then G.w=nil end
+parts[#parts+1]=G
+elseif err then M.err=err end
+end
+link,guard=u32at(link),guard+1
+end
+if#parts==0 then SK.drop(M);return nil,M.err or'empty'end
+local A=M.axes or{1,0,0,0,0,1,0,-1,0}
+local nv,nt=0,0
+for _,G in ipairs(parts)do nv,nt=nv+G.nv,nt+G.nt end
+if nv>60000 then SK.drop(M);return nil,'big'end
+M.nv,M.nt=nv,nt
+M.p,M.n,M.uv=ffi.new('float[?]',nv*3),ffi.new('float[?]',nv*3),ffi.new('float[?]',nv*2)
+M.tr,M.mt=ffi.new('uint16_t[?]',nt*3),ffi.new('uint8_t[?]',nt)
+local bv,bt,lo,hi=0,0,math.huge,-math.huge
+for _,G in ipairs(parts)do
+local v,n,w,b,arm=G.v,G.n,G.w,G.b,G.arm
+for i=0,G.nv-1 do
+local x,y,z=v[i*3],v[i*3+1],v[i*3+2]
+local nx,ny,nz=n[i*3],n[i*3+1],n[i*3+2]
+if w then
+local ox,oy,oz,mx,my,mz,hit=0,0,0,0,0,0,false
+for k=0,3 do
+local q=w[i*4+k]
+if q>0 then
+local a=arm[b[i*4+k]]
+if a then
+local R,dx,dy,dz=a[1],x-a[2],y-a[3],z-a[4]
+ox=ox+q*(R[1]*dx+R[2]*dy+R[3]*dz+a[2])
+oy=oy+q*(R[4]*dx+R[5]*dy+R[6]*dz+a[3])
+oz=oz+q*(R[7]*dx+R[8]*dy+R[9]*dz+a[4])
+mx=mx+q*(R[1]*nx+R[2]*ny+R[3]*nz)
+my=my+q*(R[4]*nx+R[5]*ny+R[6]*nz)
+mz=mz+q*(R[7]*nx+R[8]*ny+R[9]*nz)
+hit=true
+else
+ox,oy,oz,mx,my,mz=ox+q*x,oy+q*y,oz+q*z,mx+q*nx,my+q*ny,mz+q*nz
+end
+end
+end
+if hit then x,y,z,nx,ny,nz=ox,oy,oz,mx,my,mz end
+end
+local o=(bv+i)*3
+M.p[o]=x*A[1]+y*A[2]+z*A[3]
+M.p[o+1]=x*A[4]+y*A[5]+z*A[6]
+M.p[o+2]=x*A[7]+y*A[8]+z*A[9]
+M.n[o]=nx*A[1]+ny*A[2]+nz*A[3]
+M.n[o+1]=nx*A[4]+ny*A[5]+nz*A[6]
+M.n[o+2]=nx*A[7]+ny*A[8]+nz*A[9]
+M.uv[(bv+i)*2],M.uv[(bv+i)*2+1]=G.uv[i*2],G.uv[i*2+1]
+lo,hi=min(lo,M.p[o+1]),max(hi,M.p[o+1])
+end
+for i=0,G.nt-1 do
+local a,c,d,m=G.tr[i*4],G.tr[i*4+1],G.tr[i*4+2],G.tr[i*4+3]
+if a<G.nv and c<G.nv and d<G.nv then
+M.tr[bt*3],M.tr[bt*3+1],M.tr[bt*3+2]=a+bv,c+bv,d+bv
+M.mt[bt]=min(31,G.tex[m]or 0)
+bt=bt+1
+end
+end
+bv=bv+G.nv
+end
+M.nt=bt
+if not(hi-lo>0.2 and hi-lo<20)then SK.drop(M);return nil,'height'end
+M.lo,M.hi=lo,hi
+local sum,cnt,sumz=0,0,0
+for i=0,nv-1 do
+if M.p[i*3+1]>hi-(hi-lo)*0.12 then sum,cnt,sumz=sum+M.p[i*3],cnt+1,sumz+M.p[i*3+2]end
+end
+M.cx,M.cz=cnt>0 and sum/cnt or 0,cnt>0 and sumz/cnt or 0
+local vote=0
+for i=0,bt-1 do
+local a,c,d=M.tr[i*3]*3,M.tr[i*3+1]*3,M.tr[i*3+2]*3
+local area=(M.p[c]-M.p[a])*(M.p[d+1]-M.p[a+1])-(M.p[d]-M.p[a])*(M.p[c+1]-M.p[a+1])
+vote=vote+(area>0 and 1 or-1)*(M.n[a+2]+M.n[c+2]+M.n[d+2])
+end
+M.front=vote>=0 and 1 or-1
+wrap(M)
+return M
+end
+function SK.drop(M)
+for _,tex in ipairs(M.tex)do if tex then pcall(ref,tex,2)end end
+M.tex={}
+end
+local SLABS,BUCKETS=28,1024
+local head,nxt,depthAt=ffi.new('int32_t[?]',BUCKETS*1),nil,nil
+local function bake(M,yaw,top,size,wide,out)
+local cy,sy=cos(yaw),sin(yaw)
+out=out or{}
+if not out.x or out.cap<M.nv or out.capt<M.nt then
+out.cap,out.capt=M.nv,M.nt
+out.x,out.y,out.z=ffi.new('float[?]',M.nv),ffi.new('float[?]',M.nv),ffi.new('float[?]',M.nv)
+out.s,out.map=ffi.new('uint8_t[?]',M.nv),ffi.new('int32_t[?]',M.nv)
+out.vx,out.vy,out.vu,out.vv=ffi.new('float[?]',M.nv),ffi.new('float[?]',M.nv),ffi.new('float[?]',M.nv),ffi.new('float[?]',M.nv)
+out.vc,out.idx=ffi.new('uint32_t[?]',M.nv),ffi.new('uint16_t[?]',M.nt*3)
+end
+local X,Y,Z,S,p,n=out.x,out.y,out.z,out.s,M.p,M.n
+local zlo,zhi=math.huge,-math.huge
+for i=0,M.nv-1 do
+local o=i*3
+local x,z=p[o]-M.cx,p[o+2]-M.cz
+X[i],Y[i],Z[i]=x*cy+z*sy,top-p[o+1],z*cy-x*sy
+local nx,ny,nz=n[o]*cy+n[o+2]*sy,n[o+1],n[o+2]*cy-n[o]*sy
+local l=nx*-0.36+ny*0.48+nz*0.80
+S[i]=min(255,140+max(0,l)*125)
+zlo,zhi=min(zlo,Z[i]),max(zhi,Z[i])
+end
+if not nxt or depthAt<M.nt then nxt,depthAt=ffi.new('int32_t[?]',M.nt),M.nt end
+local rings=SLABS*32
+if rings>BUCKETS then rings=BUCKETS end
+for i=0,rings-1 do head[i]=-1 end
+local tr,mt,k,half=M.tr,M.mt,SLABS/max(0.001,zhi-zlo+0.06),wide/2
+for t=0,M.nt-1 do
+local a,b,c=tr[t*3],tr[t*3+1],tr[t*3+2]
+local xa,xb,xc,ya,yb,yc=X[a],X[b],X[c],Y[a],Y[b],Y[c]
+if not(ya>size and yb>size and yc>size)and not(xa>half and xb>half and xc>half)and not(xa<-half and xb<-half and xc<-half)then
+local area=((xb-xa)*(yc-ya)-(xc-xa)*(yb-ya))*-M.front
+local z=(Z[a]+Z[b]+Z[c])/3
+if area<=0 then z=z-0.05 end
+local slab=min(SLABS-1,max(0,floor((z-zlo+0.05)*k)))
+local r=slab*32+min(31,mt[t])
+nxt[t]=head[r];head[r]=t
+end
+end
+local map,nv,ni,runs,cur=out.map,0,0,{},nil
+for i=0,M.nv-1 do map[i]=-1 end
+for r=0,rings-1 do
+local t=head[r]
+if t>=0 then
+local m=r%32
+if not cur or cur.m~=m then cur={m=m,at=ni,n=0};runs[#runs+1]=cur end
+while t>=0 do
+for q=0,2 do
+local i=tr[t*3+q]
+local j=map[i]
+if j<0 then
+j=nv;map[i]=nv;nv=nv+1
+out.vx[j],out.vy[j],out.vu[j],out.vv[j]=X[i]/size,Y[i]/size,M.uv[i*2],M.uv[i*2+1]
+local c=M.col[m]
+if M.tex[m]then out.vc[j]=S[i]*0x10101
+elseif c then out.vc[j]=16777216+floor(S[i]*c[1]/255)+floor(S[i]*c[2]/255)*256+floor(S[i]*c[3]/255)*65536
+else out.vc[j]=16777216+S[i]*0x10101 end
+end
+out.idx[ni]=j;ni=ni+1
+end
+t=nxt[t]
+end
+cur.n=ni-cur.at
+end
+end
+out.nv,out.ni,out.runs=nv,ni,runs
+return out
+end
+local function draw(dl,M,F,x,y,h,alpha)
+if F.ni==0 or dl._VtxCurrentIdx+F.nv>65000 then return end
+local white=imgui.GetFontTexUvWhitePixel()
+local first=true
+local base
+for _,r in ipairs(F.runs)do
+local tex=M.tex[r.m]
+if tex then dl:PushTextureID(ffi.cast('void*',tex))end
+dl:PrimReserve(r.n,first and F.nv or 0)
+if first then
+base=dl._VtxCurrentIdx
+local vp,vx,vy,vu,vv,vc,top=dl._VtxWritePtr,F.vx,F.vy,F.vu,F.vv,F.vc,alpha*16777216
+for i=0,F.nv-1 do
+local v,c=vp[i],vc[i]
+v.pos.x,v.pos.y=x+vx[i]*h,y+vy[i]*h
+if c>=16777216 then v.uv.x,v.uv.y,c=white.x,white.y,c-16777216 else v.uv.x,v.uv.y=vu[i],vv[i]end
+v.col=c+top
+end
+dl._VtxWritePtr=vp+F.nv
+dl._VtxCurrentIdx=base+F.nv
+first=false
+end
+local ip,idx,at=dl._IdxWritePtr,F.idx,r.at
+for i=0,r.n-1 do ip[i]=base+idx[at+i]end
+dl._IdxWritePtr=ip+r.n
+if tex then dl:PopTextureID()end
+end
+end
+local GPU,alive,pool={fails=0},{},{}
+SK.gpu=GPU
+local comType,comFn={},{}
+local function com(obj,idx,sig)
+local a=u32at(u32at(obj)+idx*4)
+if not ptr(a)then error('нет метода '..idx)end
+if not comFn[a]then
+comType[sig]=comType[sig]or ffi.typeof('long(__stdcall*)(uint32_t'..sig..')')
+comFn[a]=ffi.cast(comType[sig],a)
+end
+return comFn[a]
+end
+local out1=ffi.new('uint32_t[1]')
+local function made(hr,what)
+local v=tonumber(out1[0])
+if tonumber(hr)~=0 or v==0 then error(what..' '..bit.tohex(tonumber(hr)))end
+return v
+end
+local function unref(v)if v and v~=0 then pcall(ref,v,2)end end
+local function killRt(rt)
+if rt.tex then unref(rt.surf);unref(rt.tex)end
+rt.tex,rt.surf=nil,nil
+alive[rt]=nil
+end
+function GPU.release()
+for rt in pairs(alive)do killRt(rt)end
+pool={}
+unref(GPU.depth);GPU.depth,GPU.dw,GPU.dh=nil,nil,nil
+end
+pcall(addEventHandler,'onD3DDeviceLost',function()GPU.release()end)
+local function giveBack(rt)
+if not rt or not rt.tex then return end
+if#pool<12 then pool[#pool+1]=rt else killRt(rt)end
+end
+local function newRt(d,w,h)
+for i,rt in ipairs(pool)do if rt.w==w and rt.h==h and rt.tex then table.remove(pool,i);return rt end end
+local rt={w=w,h=h}
+out1[0]=0
+rt.tex=made(com(d,23,', uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t*, uint32_t')(d,w,h,1,1,21,0,out1,0),'CreateTexture')
+alive[rt]=true
+out1[0]=0
+rt.surf=made(com(rt.tex,18,', uint32_t, uint32_t*')(rt.tex,0,out1),'GetSurfaceLevel')
+return rt
+end
+local function needDepth(d,w,h)
+if GPU.depth and GPU.dw>=w and GPU.dh>=h then return end
+unref(GPU.depth);GPU.depth=nil
+w,h=max(w,GPU.dw or 0),max(h,GPU.dh or 0)
+local f=com(d,29,', uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t*, uint32_t')
+for _,fmt in ipairs({75,77,80})do
+out1[0]=0
+if tonumber(f(d,w,h,fmt,0,0,0,out1,0))==0 and out1[0]~=0 then
+GPU.depth,GPU.dw,GPU.dh=tonumber(out1[0]),w,h
+return
+end
+end
+error('CreateDepthStencilSurface')
+end
+local vbuf,vint,vcap
+local function group(M)
+local cnt,at,parts={},{},{}
+for t=0,M.nt-1 do local m=M.mt[t];cnt[m]=(cnt[m]or 0)+1 end
+local n=0
+for m=0,31 do if cnt[m]then parts[#parts+1]={m=m,at=n,n=cnt[m]};at[m]=n;n=n+cnt[m]end end
+local ix=ffi.new('uint16_t[?]',M.nt*3)
+for t=0,M.nt-1 do
+local m=M.mt[t]
+local o=at[m]*3
+ix[o],ix[o+1],ix[o+2]=M.tr[t*3],M.tr[t*3+1],M.tr[t*3+2]
+at[m]=at[m]+1
+end
+M.ix,M.parts=ix,parts
+end
+local function project(M,yaw,top,size,W,H)
+if not vbuf or vcap<M.nv then
+vcap=max(M.nv,8192)
+vbuf=ffi.new('float[?]',vcap*7)
+vint=ffi.cast('uint32_t*',vbuf)
+end
+local cy,sy,k,p,n,uv=cos(yaw),sin(yaw),H/size,M.p,M.n,M.uv
+if not M.deep then
+local r=0
+for i=0,M.nv-1 do
+local x,z=p[i*3]-M.cx,p[i*3+2]-M.cz
+r=max(r,x*x+z*z)
+end
+M.deep=sqrt(r)+0.01
+end
+local kz,hw=0.49/M.deep,W/2-0.5
+for i=0,M.nv-1 do
+local o,q=i*3,i*7
+local x,z=p[o]-M.cx,p[o+2]-M.cz
+local nx,ny,nz=n[o]*cy+n[o+2]*sy,n[o+1],n[o+2]*cy-n[o]*sy
+local l=nx*-0.36+ny*0.48+nz*0.80
+vbuf[q],vbuf[q+1]=hw+(x*cy+z*sy)*k,(top-p[o+1])*k-0.5
+vbuf[q+2],vbuf[q+3]=0.5-(z*cy-x*sy)*kz,1
+vint[q+4]=0xFF000000+floor(min(255,140+max(0,l)*125))*0x10101
+vbuf[q+5],vbuf[q+6]=uv[i*2],uv[i*2+1]
+end
+end
+local RS={{7,1},{14,1},{23,4},{8,3},{9,2},{22,1},{28,0},{52,0},{136,1},{137,0},{168,15},{171,1},
+{174,0},{194,0},{195,0},{19,5},{20,6},{206,1},{207,2},{208,6},{209,1},{152,0},{128,0},{175,0}}
+local TS={{0,1,4},{0,3,0},{0,4,4},{0,6,0},{0,11,0},{0,24,0},{0,28,1},{1,1,1},{1,4,1}}
+local SS={{5,2},{6,2},{7,2},{8,0},{9,0},{11,0}}
+local function paintAll(d,M,rt)
+local rs,ss=com(d,57,', uint32_t, uint32_t'),com(d,69,', uint32_t, uint32_t, uint32_t')
+local ts,st=com(d,67,', uint32_t, uint32_t, uint32_t'),com(d,65,', uint32_t, uint32_t')
+local prim=com(d,84,', uint32_t, uint32_t, uint32_t, uint32_t, const void*, uint32_t, const void*, uint32_t')
+com(d,92,', uint32_t')(d,0)
+com(d,107,', uint32_t')(d,0)
+com(d,89,', uint32_t')(d,0x144)
+for _,s in ipairs(RS)do rs(d,s[1],s[2])end
+for _,s in ipairs(TS)do ts(d,s[1],s[2],s[3])end
+for _,s in ipairs(SS)do ss(d,0,s[1],s[2])end
+com(d,43,', uint32_t, const void*, uint32_t, uint32_t, float, uint32_t')(d,0,nil,3,0x00201840,1,0)
+for pass=1,2 do
+rs(d,15,1)
+rs(d,24,pass==1 and 200 or 8)
+rs(d,25,7)
+rs(d,27,pass-1)
+rs(d,14,2-pass)
+rs(d,23,pass==1 and 4 or 2)
+for _,r in ipairs(M.parts)do
+local tex,e,c=M.tex[r.m],M.edge[r.m],M.col[r.m]
+if tex or pass==1 then
+st(d,0,tex or 0)
+ts(d,0,2,tex and 2 or 3);ts(d,0,5,tex and 2 or 3)
+if not tex then rs(d,60,0xFF000000+(c and c[1]*65536+c[2]*256+c[3]or 0xFFFFFF))end
+ss(d,0,1,e and min(3,e[1])or 1);ss(d,0,2,e and min(3,e[2])or 1)
+for at=0,r.n-1,20000 do
+prim(d,4,0,M.nv,min(20000,r.n-at),M.ix+(r.at+at)*3,101,vbuf,28)
+end
+end
+end
+end
+st(d,0,0)
+end
+local view=ffi.new('uint32_t[6]')
+local function render(M,yaw,top,size,w,h,rt)
+local d=u32at(0xC97C28)
+if not ptr(d)or tonumber(com(d,3,'')(d))~=0 then return rt end
+if rt and(not rt.tex or rt.w~=w or rt.h~=h)then giveBack(rt);rt=nil end
+rt=rt or newRt(d,w,h)
+needDepth(d,w,h)
+if not M.parts then group(M)end
+project(M,yaw,top,size,w,h)
+out1[0]=0
+local block=made(com(d,59,', uint32_t, uint32_t*')(d,1,out1),'CreateStateBlock')
+out1[0]=0
+com(d,38,', uint32_t, uint32_t*')(d,0,out1);local oldT=tonumber(out1[0])
+out1[0]=0
+com(d,40,', uint32_t*')(d,out1);local oldD=tonumber(out1[0])
+local setT,setD=com(d,37,', uint32_t, uint32_t'),com(d,39,', uint32_t')
+local setV=com(d,47,', const void*')
+local hadV=tonumber(com(d,48,', void*')(d,view))==0
+local old={tonumber(view[0]),tonumber(view[1]),tonumber(view[2]),tonumber(view[3]),tonumber(view[4]),tonumber(view[5])}
+local began=tonumber(com(d,41,'')(d))==0
+local ok,err=pcall(function()
+if tonumber(setT(d,0,rt.surf))~=0 then error('SetRenderTarget')end
+setD(d,GPU.depth)
+paintAll(d,M,rt)
+end)
+if oldT~=0 then setT(d,0,oldT)end
+setD(d,oldD)
+if began then com(d,42,'')(d)end
+if hadV then
+for i=1,6 do view[i-1]=old[i]end
+setV(d,view)
+end
+com(block,5,'')(block)
+unref(block);unref(oldT);unref(oldD)
+if not ok then error(err,0)end
+rt.done=true
+return rt
+end
+local function shot(M,yaw,top,size,w,h,rt)
+if GPU.off then return nil end
+w,h=min(2048,math.ceil(w)),min(2048,math.ceil(h))
+local ok,r=pcall(render,M,yaw,top,size,w,h,rt)
+if ok then return r end
+GPU.fails=GPU.fails+1
+if GPU.fails==1 then print('[HirotoHelper] скины, видеокарта: '..tostring(r))end
+if GPU.fails>5 then GPU.off=true;GPU.release()end
+return nil
+end
+local function picture(dl,rt,x,y,h,alpha)
+local w=h*rt.w/rt.h
+dl:AddImage(ffi.cast('void*',rt.tex),V2(x-w/2,y),V2(x+w/2,y+h),V2(0,0),V2(1,1),0xFFFFFF+alpha*16777216)
+end
+local P={}
+SK.loaded=P
+function SK.want(id)
+local m=P[id]
+if not m then
+m={id=id}
+if id==0 then m.bad='собирается из одежды'end
+P[id]=m
+end
+m.seen=os.clock()
+return m
+end
+local function free(id,m)
+if m.M then SK.drop(m.M)end
+giveBack(m.rt);m.rt=nil
+if m.asked then pcall(markModelAsNoLongerNeeded,id)end
+P[id]=nil
+end
+local function loader()
+local now,busy,next_=os.clock(),0,nil
+for id,m in pairs(P)do
+if now-m.seen>(m.asked and 2 or 0.3)then free(id,m)
+elseif m.asked and not m.M and not m.bad then
+if hasModelLoaded(id)then
+local ok,M,err=pcall(build,id)
+if ok and M then
+m.M,m.born=M,now
+else
+m.bad=tostring(ok and err or M)
+print('[HirotoHelper] скин '..id..': '..m.bad)
+end
+return
+elseif now-m.asked>8 then m.bad='не загрузилась'else busy=busy+1 end
+elseif not m.asked and not m.bad and(not next_ or m.seen>next_.seen or m.seen==next_.seen and id<next_.id)then next_=m end
+end
+if next_ and busy<3 then next_.asked=now;requestModel(next_.id)end
+end
+local U
+local function freeAll()
+for id,m in pairs(P)do free(id,m)end
+U.rt=nil
+GPU.release()
+end
+local A={}
+SK.state=A
+local ANIM,STAT=0x24,0x2C
+local function swap(id,anim,stat)
+local mi=info(id)
+if not ptr(mi)then return nil end
+local old={mi,u32at(mi+ANIM),u32at(mi+STAT)}
+memory.setuint32(mi+ANIM,anim)
+memory.setuint32(mi+STAT,stat)
+return old
+end
+local function restore()
+local r=A.patch
+if not r then return end
+A.patch=nil
+memory.setuint32(r[1]+ANIM,r[2])
+memory.setuint32(r[1]+STAT,r[3])
+end
+local function send(id)
+local ok,me_=sampGetPlayerIdByCharHandle(PLAYER_PED)
+if not ok then return false end
+local bs=raknetNewBitStream()
+raknetBitStreamWriteInt32(bs,me_)
+raknetBitStreamWriteInt32(bs,id)
+A.sending=true
+local sent,err=pcall(raknetEmulRpcReceiveBitStream,153,bs)
+A.sending=nil
+raknetDeleteBitStream(bs)
+if not sent then error(err,0)end
+return true
+end
+local function apply(id,base)
+restore()
+if id~=base then
+local b=info(base)
+if not ptr(b)then return false end
+A.patch=swap(id,u32at(b+ANIM),u32at(b+STAT))
+if not A.patch then return false end
+A.patchAt=os.clock()
+end
+if not send(id)then restore();return false end
+if getCharModel(PLAYER_PED)==id then restore()end
+return true
+end
+local reapply
+local function keepGait(cur)
+if A.patch or not A.worn or cur~=A.worn or not A.base or A.base==cur then return end
+local b,w,ped=info(A.base),info(cur),getCharPointer(PLAYER_PED)
+if not(ptr(b)and ptr(w)and ptr(ped))then return end
+local want,own=u32at(b+ANIM),u32at(w+ANIM)
+if want~=own and u32at(ped+0x4D4)==own and ptr(u32at(ped+0x18))then
+memory.setuint32(ped+0x4D4,want)
+reapply=reapply or ffi.cast('void(__thiscall*)(uint32_t)',0x609650)
+reapply(ped)
+end
+want,own=u32at(b+STAT),u32at(w+STAT)
+local stats=u32at(0xC0BBEC)
+if want~=own and ptr(stats)and u32at(ped+0x59C)==stats+own*0x34 then
+memory.setuint32(ped+0x59C,stats+want*0x34)
+memory.setuint32(ped+0x560,u32at(stats+want*0x34+0x20))
+end
+end
+pcall(addEventHandler,'onReceiveRpc',function(id,bs)
+if id~=153 or not bs or A.sending or not A.worn then return end
+local ok,pid,skin=pcall(function()return raknetBitStreamReadInt32(bs),raknetBitStreamReadInt32(bs)end)
+pcall(raknetBitStreamResetReadPointer,bs)
+if not ok or skin~=A.worn then return end
+local okp,found,mine=pcall(sampGetPlayerIdByCharHandle,PLAYER_PED)
+if okp and found and mine==pid then A.base,A.worn=skin,nil end
+end)
+function SK.wear(id)
+C.skin=id~=A.base and id or-1
+A.tries,A.at,A.given=0,0,nil
+SK.save()
+end
+function SK.reset()
+C.skin=-1
+SK.save()
+A.tries,A.at,A.given=0,0,nil
+end
+local function unask()
+if A.ask then pcall(markModelAsNoLongerNeeded,A.ask);A.ask=nil end
+end
+local function wardrobe()
+if not doesCharExist(PLAYER_PED)or not sampIsLocalPlayerSpawned()then return end
+local cur,now=getCharModel(PLAYER_PED),os.clock()
+if A.patch and(cur==A.worn or now-A.patchAt>1)then restore()end
+if cur~=A.worn and cur~=A.base and cur~=A.prev then
+if A.base then A.at=now+1.5 end
+A.base,A.worn,A.tries,A.given,A.prev=cur,nil,0,nil,nil
+end
+local want=C.skin>=0 and C.skin or A.base
+if want==A.base and not A.worn then unask();return end
+if SK.rival and SK.rival()then return end
+if not isCharDead(PLAYER_PED)then keepGait(cur)end
+if cur==want then
+A.tries,A.prev=0,nil
+if want==A.base then A.worn=nil end
+return
+end
+if A.given or now<(A.at or 0)or isCharDead(PLAYER_PED)or isCharInAnyCar(PLAYER_PED)then return end
+if not SK.byId[want]then
+if SK.ready then A.given=true;SK.say('Такого скина в игре нет: '..want)end
+return
+end
+if want~=0 and not hasModelLoaded(want)then
+if A.ask~=want then unask();A.ask,A.askAt=want,now;requestModel(want)
+elseif now-A.askAt>8 then unask();A.given=true;SK.say('Скин не загрузился: '..want)end
+return
+end
+A.tries=(A.tries or 0)+1
+if A.tries>4 then A.given=true;SK.say('Скин не применился: '..want);return end
+A.at,A.prev,A.worn=now+0.7,cur,want
+if not apply(want,A.base)then A.worn=cur~=A.base and cur or nil end
+unask()
+end
+local job
+function SK.tick(open)
+if not SK.ready and not SK.err and(open or C.skin>=0)then
+job=job or coroutine.create(scan)
+local clock=HH.hpc or os.clock
+local till=clock()+0.002
+while clock()<till do
+local ok,err=coroutine.resume(job)
+if not ok then SK.err=tostring(err);print('[HirotoHelper] список скинов: '..SK.err);break end
+if coroutine.status(job)=='dead'then
+if not SK.ready then SK.err='скины не найдены'end
+break
+end
+end
+end
+if open then loader()elseif next(P)then freeAll()end
+wardrobe()
+end
+function SK.off()
+freeAll()
+if A.worn and A.base and doesCharExist(PLAYER_PED)and getCharModel(PLAYER_PED)==A.worn then apply(A.base,A.base)end
+restore()
+unask()
+A.worn=nil
+end
+local fav={}
+for id in tostring(C.fav):gmatch('%d+')do fav[tonumber(id)]=true end
+function SK.favToggle(id)
+fav[id]=not fav[id]or nil
+local o={}
+for k in pairs(fav)do o[#o+1]=k end
+table.sort(o)
+C.fav=table.concat(o,' ')
+SK.rev=(SK.rev or 0)+1
+SK.save()
+end
+local TABS={'Все','Мужские','Женские','Arizona','Избранные'}
+U={tab=1,q='',yaw=-0.38,sel=nil}
+SK.ui=U
+local function filter()
+local key=U.tab..'|'..U.q..'|'..(SK.rev or 0)
+if U.key==key then return U.rows end
+local words,out={},{}
+for w in lower(U.q):gmatch('%S+')do words[#words+1]=w end
+for _,it in ipairs(SK.list)do
+local ok=U.tab==1 or U.tab==2 and not it.girl or U.tab==3 and it.girl or U.tab==4 and it.own or U.tab==5 and fav[it.id]
+for _,w in ipairs(words)do ok=ok and it.hay:find(w,1,true)end
+if ok then out[#out+1]=it end
+end
+local n=tonumber(U.q)
+if n then table.sort(out,function(a,b)if(a.id==n)~=(b.id==n)then return a.id==n end return a.id<b.id end)end
+U.key,U.rows,U.top=key,out,true
+return out
+end
+local function shine(dl,a,b,h,r,k)
+local c1,c2,n1,n2=u32(T.accent,k),u32(T.accent2,k),u32(T.accent,0),u32(T.accent2,0)
+dl:AddRectFilledMultiColor(V2(a.x+r,a.y),V2(b.x-r,a.y+h),c1,c2,n2,n1)
+dl:AddRectFilledMultiColor(V2(a.x,a.y),V2(a.x+r,a.y+h),n1,c1,n1,n1)
+dl:AddRectFilledMultiColor(V2(b.x-r,a.y),V2(b.x,a.y+h),c2,n2,n2,n2)
+end
+SK.shine=shine
+local function star(dl,x,y,r,col,full)
+local px,py={},{}
+for i=0,9 do
+local a,q=-math.pi/2+i*math.pi/5,i%2==0 and r or r*0.45
+px[i],py[i]=x+cos(a)*q,y+sin(a)*q
+end
+for i=0,9 do
+local j=(i+1)%10
+if full then dl:AddTriangleFilled(V2(x,y),V2(px[i],py[i]),V2(px[j],py[j]),col)else dl:AddLine(V2(px[i],py[i]),V2(px[j],py[j]),col,1.3)end
+end
+end
+local function wheel(dl,x,y,r)
+local t=os.clock()*5
+for i=0,9 do
+local a,b=t+i*0.45,t+(i+1)*0.45
+dl:AddLine(V2(x+cos(a)*r,y+sin(a)*r),V2(x+cos(b)*r,y+sin(b)*r),u32(lerpColor(T.accent,T.accent2,i/9),(i+1)/10),D(2.4))
+end
+end
+local function fit(s,w)
+if imgui.CalcTextSize(s).x<=w then return s end
+while#s>0 and imgui.CalcTextSize(s..'...').x>w do s=s:gsub('[%z\1-\127\194-\244][\128-\191]*$','')end
+return s..'...'
+end
+local FLAGS=imgui.WindowFlags.NoInputs+imgui.WindowFlags.NoScrollbar+imgui.WindowFlags.NoScrollWithMouse+imgui.WindowFlags.NoSavedSettings
+local function tile(it,x,y,w,h)
+imgui.SetCursorScreenPos(V2(x,y))
+local click=imgui.InvisibleButton('##sk'..it.id,V2(w,h))
+local hov,io=imgui.IsItemHovered(),imgui.GetIO()
+local worn,sel=it.id==C.skin or C.skin<0 and it.id==A.base,U.sel==it.id
+local sr=D(13)
+local sx,sy=x+w-D(17),y+D(17)
+local onStar=hov and abs(io.MousePos.x-sx)<sr and abs(io.MousePos.y-sy)<sr
+if click then
+if onStar then SK.favToggle(it.id)
+else
+U.sel,U.yaw,U.spin=it.id,-0.38,os.clock()+1.2
+if U.last==it.id and os.clock()-(U.lastAt or 0)<0.35 then SK.wear(it.id)end
+U.last,U.lastAt=it.id,os.clock()
+end
+end
+local hv=animate('skh'..it.id,hov and 1 or 0,14)
+local sl=animate('sks'..it.id,sel and 1 or 0,14)
+imgui.SetCursorScreenPos(V2(x,y))
+imgui.PushStyleVarVec2(imgui.StyleVar.WindowPadding,V2(0,0))
+imgui.BeginChild('##skc'..it.id,V2(w,h),false,FLAGS)
+imgui.PopStyleVar()
+local dl,r=imgui.GetWindowDrawList(),rad()
+local a,b=V2(x+1,y+1),V2(x+w-1,y+h-1)
+dl:AddRectFilled(a,b,u32(lerpColor(T.card,T.accent,0.06+0.10*hv+0.14*sl)),r)
+shine(dl,a,b,h*0.75,D(26),0.12+0.16*hv)
+local cap=D(U.small and 43 or 38)
+local m=SK.want(it.id)
+if m.M then
+local k=min(1,(os.clock()-m.born)*5)
+dl:PushClipRect(V2(a.x+1,a.y+1),V2(b.x-1,b.y-cap),true)
+local ih=(h-cap)*(1+0.04*hv)
+local M,top=m.M,y+D(3)-(ih-h+cap)*0.2
+local H=M.hi-M.lo
+if not(m.rt and m.rt.tex)then m.rt=shot(M,-0.38,M.hi+H*0.035,H*0.44,(w+D(6))*2,(h-cap)*2)end
+if m.rt then picture(dl,m.rt,x+w/2,top,ih,floor(255*k))
+else
+m.F=m.F or bake(M,-0.38,M.hi+H*0.035,H*0.44,H*0.42)
+draw(dl,M,m.F,x+w/2,top,ih,floor(255*k))
+end
+dl:PopClipRect()
+elseif m.bad then
+local s='нет картинки'
+local ts=imgui.CalcTextSize(s)
+dl:AddText(V2(x+(w-ts.x)/2,y+(h-cap-ts.y)/2),u32(T.dim),s)
+else wheel(dl,x+w/2,y+(h-cap)/2,D(13))end
+dl:AddRectFilled(V2(a.x,b.y-cap),b,u32(T.bg,0.72),r,12)
+local num=tostring(it.id)
+pushFont(fonts.h);dl:AddText(V2(x+D(9),b.y-cap+D(2)),u32(T.text),num);popFont(fonts.h)
+if worn then
+local s='надет'
+local ts=imgui.CalcTextSize(s)
+dl:AddText(V2(b.x-ts.x-D(9),b.y-cap+D(4)),u32(T.accent2),s)
+end
+dl:AddText(V2(x+D(9),b.y-D(U.small and 20 or 18)),u32(T.dim),fit(it.name,w-D(18)))
+if fav[it.id]or hv>0.05 then
+star(dl,sx,sy,D(8),u32(fav[it.id]and{1,0.80,0.30}or onStar and WHITE or T.dim,fav[it.id]and 1 or hv),fav[it.id])
+end
+dl:AddRect(a,b,u32(worn and T.accent2 or lerpColor(T.accent,T.accent2,0.5),worn and 0.95 or 0.18+0.35*hv+0.6*sl),r,RC_ALL,worn and 2 or 1+sl)
+imgui.EndChild()
+end
+local function grid(w,h)
+local rows=filter()
+imgui.BeginChild('##skgrid',V2(w,h),false)
+if U.top then imgui.SetScrollY(0);U.top=nil end
+local p0,gp=imgui.GetCursorScreenPos(),D(10)
+local inner=w-D(14)
+local cols=max(2,floor((inner+gp)/(D(U.small and 112 or 136)+gp)))
+local tw=floor((inner-gp*(cols-1))/cols)
+local th=floor(tw*1.12)+D(22)
+if U.small then th=min(th+D(6),max(D(130),floor((h-gp)/2)))end
+local lines=math.ceil(#rows/cols)
+local y0=imgui.GetScrollY()
+if#rows==0 then
+local s=not SK.ready and(SK.err and'Список скинов не собрался, пришли moonloader.log'or'Собираю список скинов...')or U.tab==5 and U.q==''and'Нажми на звёздочку у скина, и он появится здесь'or'Ничего не нашлось'
+local ts=imgui.CalcTextSize(s)
+imgui.GetWindowDrawList():AddText(V2(p0.x+(w-ts.x)/2,p0.y+h*0.4),u32(T.dim),s)
+end
+for line=max(0,floor(y0/(th+gp))),min(lines-1,floor((y0+h)/(th+gp)))do
+for c=0,cols-1 do
+local it=rows[line*cols+c+1]
+if it then tile(it,p0.x+c*(tw+gp),p0.y+line*(th+gp),tw,th)end
+end
+end
+imgui.SetCursorScreenPos(p0)
+imgui.Dummy(V2(inner,max(1,lines*(th+gp)-gp)))
+imgui.EndChild()
+end
+local function side(w,h)
+local p,dl,r=imgui.GetCursorScreenPos(),imgui.GetWindowDrawList(),rad()
+local id=U.sel or C.skin>=0 and C.skin or A.base
+local it=id and SK.byId[id]
+local bt=D(U.small and 30 or 34)
+local bh=D(58)+bt*2+D(U.small and 4 or 8)
+local ph=h-bh
+dl:AddRectFilled(p,V2(p.x+w,p.y+h),u32(T.card,0.9),r)
+shine(dl,V2(p.x,p.y+1),V2(p.x+w,p.y+h),ph*0.8,D(40),0.18)
+imgui.InvisibleButton('##skbig',V2(w,ph))
+local io=imgui.GetIO()
+if imgui.IsItemActive()then U.yaw,U.spin=U.yaw+io.MouseDelta.x*0.012,os.clock()+3
+elseif HH.animOn()and os.clock()>(U.spin or 0)then U.yaw=U.yaw+min(0.05,io.DeltaTime)*0.6 end
+if it then
+local m=SK.want(id)
+if m.M then
+local M=m.M
+local H=M.hi-M.lo
+U.rt=shot(M,U.yaw,M.hi+H*0.04,H*1.07,w*2,ph*2,U.rt)
+if not(U.rt and U.rt.tex)then U.F=bake(M,U.yaw,M.hi+H*0.04,H*1.07,H*1.07*w/ph,U.F)end
+dl:PushClipRect(p,V2(p.x+w,p.y+ph),true)
+local cx,cy=p.x+w/2,p.y+ph*0.965
+for i=1,5 do
+local q=D(16)*i
+local n,px,py=28,{},{}
+for k=0,n do px[k],py[k]=cx+cos(k/n*2*math.pi)*q,cy+sin(k/n*2*math.pi)*q*0.22 end
+for k=0,n-1 do dl:AddTriangleFilled(V2(cx,cy),V2(px[k],py[k]),V2(px[k+1],py[k+1]),u32(T.accent,0.05))end
+end
+local al=floor(255*min(1,(os.clock()-m.born)*5))
+if U.rt and U.rt.tex then picture(dl,U.rt,cx,p.y,ph,al)else draw(dl,M,U.F,cx,p.y,ph,al)end
+dl:PopClipRect()
+elseif m.bad then
+local s='Модель не показать'
+local ts=imgui.CalcTextSize(s)
+dl:AddText(V2(p.x+(w-ts.x)/2,p.y+ph/2),u32(T.dim),s)
+else wheel(dl,p.x+w/2,p.y+ph/2,D(18))end
+local y=p.y+ph+D(4)
+pushFont(fonts.h)
+dl:AddText(V2(p.x+D(14),y),u32(T.text),'Скин '..id)
+popFont(fonts.h)
+dl:AddText(V2(p.x+D(14),y+D(22)),u32(T.dim),fit(id==A.base and it.name..', твой настоящий'or it.name,w-D(28)))
+imgui.SetCursorScreenPos(V2(p.x+D(12),y+D(44)))
+if id==A.base and C.skin<0 then Button('Это твой скин',w-D(24),bt,'secondary','skwear')
+elseif id==C.skin then Button('Надет',w-D(24),bt,'secondary','skwear')
+elseif Button('Надеть',w-D(24),bt,'primary','skwear')then if id==A.base then SK.reset()else SK.wear(id)end end
+imgui.SetCursorScreenPos(V2(p.x+D(12),y+D(44)+bt+D(6)))
+if C.skin>=0 then
+if Button('Вернуть свой',w-D(24),bt,'secondary','skback')then SK.reset();U.sel=A.base end
+elseif Button(fav[id]and'Убрать из избранного'or'В избранное',w-D(24),bt,'secondary','skfav')then SK.favToggle(id)end
+else
+local s='Выбери скин слева'
+local ts=imgui.CalcTextSize(s)
+dl:AddText(V2(p.x+(w-ts.x)/2,p.y+ph/2),u32(T.dim),s)
+end
+dl:AddRect(p,V2(p.x+w,p.y+h),u32(lerpColor(T.accent,T.accent2,0.5),0.25),r,RC_ALL,1)
+end
+function SK.draw(w,h)
+local p=imgui.GetCursorScreenPos()
+local narrow,gp,fh=w<D(800),D(12),D(34)
+local sw=narrow and D(196)or D(232)
+local lw=w-sw-gp
+local iw=narrow and sw or D(210)
+U.small=narrow
+imgui.SetCursorScreenPos(narrow and V2(p.x+lw+gp,p.y)or p)
+SK.input('##skq',iw,narrow and'Номер или имя'or'Номер или название',function(s)U.q=s end)
+imgui.SetCursorScreenPos(narrow and p or V2(p.x+iw+gp,p.y))
+U.tab=SK.tabs(TABS,U.tab,narrow and lw or lw-iw-gp,fh)
+imgui.SetCursorScreenPos(V2(p.x,p.y+fh+gp))
+grid(lw,h-fh-gp-D(24))
+local s=SK.ready and'Скинов: '..#filter()..(narrow and'. Двойной щелчок - надеть, видишь только ты.'or'. Двойной щелчок - надеть. Скин видишь только ты, бег и походка остаются от твоего.')or''
+if C.skin>=0 and A.base and isCharInAnyCar(PLAYER_PED)and getCharModel(PLAYER_PED)~=C.skin then s='Скин сменится, когда выйдешь из машины.'end
+if SK.rival and SK.rival()then s='Работает отдельный SkinChanger.lua. Удали его из папки moonloader.'end
+s=fit(s,lw)
+imgui.GetWindowDrawList():AddText(V2(p.x,p.y+h-D(17)),u32(T.dim),s)
+imgui.SetCursorScreenPos(V2(p.x+lw+gp,p.y+(narrow and fh+gp or 0)))
+side(sw,narrow and h-fh-gp or h)
+imgui.SetCursorScreenPos(V2(p.x,p.y+h))
+end
+end
+HH.SK.cfg=HH.sect('skins',{skin=-1,fav=''})
+HH.clamp(ini.skins,'skin',-1,65535)
+ini.skins.skin=math.floor(ini.skins.skin)
+HH.SK.TAB=4
+function HH.SK.say(s)HH.toast('Скинченджер',s,'warn',6)end
+function HH.SK.save()dirty=true end
+function HH.SK.rival()
+local SK=HH.SK
+if os.clock()<(SK.rivalAt or 0)then return SK.rivalOn end
+SK.rivalAt,SK.rivalOn=os.clock()+2,false
+local ok,list=pcall(function()return script.list()end)
+if ok and type(list)=='table'then
+for _,o in ipairs(list)do
+local okn,name,dead=pcall(function()return o.name,o.dead end)
+if okn and not dead and name=='SkinChanger'then SK.rivalOn=true end
+end
+end
+return SK.rivalOn
+end
+HH.SK.buf=imgui.new.char[64]()
+function HH.SK.input(id,w,hint,fn)
+local ch=HH.input(id,HH.SK.buf,63,w)
+if HH.SK.buf[0]==0 then
+local a,b=imgui.GetItemRectMin(),imgui.GetItemRectMax()
+local ts=imgui.CalcTextSize(hint)
+imgui.GetWindowDrawList():AddText(V2(a.x+D(11),(a.y+b.y-ts.y)/2),u32(T.dim,0.7),hint)
+end
+if ch then fn(HH.ffi.string(HH.SK.buf))end
+end
+function HH.SK.tabs(names,cur,w,h)
+local gp,sum,res=D(7),0,cur
+for _,name in ipairs(names)do sum=sum+imgui.CalcTextSize(name).x end
+local pad=(w-gp*(#names-1)-sum)/#names
+for i,name in ipairs(names)do
+if Button(name,math.floor(imgui.CalcTextSize(name).x+pad),h,cur==i and'primary'or'secondary','sktab'..i)then res=i end
+if i<#names then imgui.SameLine(0,gp)end
+end
+return res
+end
+HH.SK.setup()
+function HH.SK.tabDraw(w)
+HH.SK.seen=os.clock()
+HH.SK.draw(w,imgui.GetWindowSize().y-D(20)-HH.SK.tail())
+end
+function HH.SK.tail()return D(6)+imgui.GetStyle().ItemSpacing.y*2 end
+function HH.SK.run()HH.SK.tick(show and os.clock()-(HH.SK.seen or-1)<0.3)end
 function main()
 while not isSampAvailable()do wait(100)end
+sampRegisterChatCommand('skins',function()
+if show and tab==HH.SK.TAB then setShow(false)else goTab(HH.SK.TAB);setShow(true)end
+end)
 sampRegisterChatCommand(CMD,function()setShow(not show)end)
 sampRegisterChatCommand('hhcap',function()
 local f=HH.feat('captrain')
@@ -11884,8 +15321,13 @@ if fn then pcall(fn,true,false)end
 end
 addEventHandler('onWindowMessage',function(msgId,wparam,lparam)
 if msgId==0x100 and wparam==0x1B then HH.safe(HH.rdEscKey);HH.cefUiOpen=false end
-if(msgId==0x100 or msgId==0x104)and not HH.HirotoBindCapture and not HH.menuKey.mouseKey
-and wparam==HH.menuKey.bindCode and bit.band(bit.rshift(lparam,30),1)==0 then
+local isDown,isUp=msgId==0x100 or msgId==0x104,msgId==0x101 or msgId==0x105
+local isMod=wparam==0x10 or wparam==0x11 or wparam==0x12
+if isMod and isDown then HH.modAt[wparam]=os.clock()end
+local best,held=0,0
+if isDown and not HH.HirotoBindCapture then best,held=HH.bindBest(wparam)end
+if isDown and not HH.HirotoBindCapture and not HH.menuKey.mouseKey
+and wparam==HH.menuKey.bindCode and bit.band(bit.rshift(lparam,30),1)==0 and HH.bindHit(HH.menuKey,best,held)then
 HH.menuToggle(wparam)
 end
 local mouseCode
@@ -11895,22 +15337,28 @@ mouseCode=button==1 and 0x05 or(button==2 and 0x06 or nil)
 end
 if HH.HirotoBindCapture then
 local code=mouseCode
-if msgId==0x100 or msgId==0x104 then
+if isDown then
+if isMod then HH.modWait=wparam;consumeEsc();return end
+code=wparam
+elseif isUp and isMod and HH.modWait then
 code=wparam
 end
 if code then
-HH.HirotoSetUnifiedBinding(code)
+HH.modWait=nil
+HH.HirotoSetUnifiedBinding(code,HH.modsNow(code))
+if isUp then HH.modAt[wparam]=nil end
 consumeEsc()
 return
 end
 elseif mouseCode then
 local down=(msgId==0x20B)
 HH.HirotoMouseButtons[mouseCode]=down
-if down and HH.menuKey.mouseKey==mouseCode then HH.menuToggle(mouseCode)end
+if down then best,held=HH.bindBest(mouseCode)end
+if down and HH.menuKey.mouseKey==mouseCode and HH.bindHit(HH.menuKey,best,held)then HH.menuToggle(mouseCode)end
 for _,f in ipairs(HH.features)do
 if f.bind and f.mouseKey==mouseCode then
 if down then
-if f.enabled[0]and not f.mouseDown and f.id~='fastmap'then f.firePending=true end
+if f.enabled[0]and not f.mouseDown and f.id~='fastmap'and HH.bindHit(f,best,held)then f.firePending=true end
 f.mouseDown=true
 else
 f.mouseDown=false
@@ -11919,13 +15367,14 @@ end
 end
 end
 if msgId==0x0008 then
-HH.HirotoMouseButtons={}
+HH.HirotoMouseButtons,HH.modAt,HH.modWait={},{},nil
 for _,f in ipairs(HH.features)do f.mouseDown=false end
 end
-if(msgId==0x100 or msgId==0x104)and not HH.HirotoBindCapture
+if isUp and isMod then HH.modAt[wparam]=nil end
+if isDown and not HH.HirotoBindCapture
 and bit.band(bit.rshift(lparam,30),1)==0 then
 for _,f in ipairs(HH.features)do
-if f.bind and f.bindCode and not f.mouseKey and f.bindCode==wparam then
+if f.bind and f.bindCode and not f.mouseKey and f.bindCode==wparam and HH.bindHit(f,best,held)then
 f.firePending=true
 end
 end
@@ -11967,6 +15416,9 @@ HH.safe(HH.tickCaptcha)
 HH.safe(HH.HirotoPollMouseBindings)
 if HH.FPS.ok then pcall(HH.FPS.env.flushConfig,false)end
 HH.safe(HH.TUN.tick)
+HH.safe(HH.MIP.tick)
+HH.safe(HH.J.tick)
+HH.safe(HH.SK.run)
 for _,f in ipairs(HH.features)do
 if f.enabled[0]and f.update and os.clock()>=(f.pauseTo or 0)then
 local ok,err=pcall(f.update)
@@ -11979,6 +15431,9 @@ function onScriptTerminate(s,quitGame)
 if s==thisScript()then
 if dirty then pcall(save)end
 pcall(HH.FPS.shutdown,quitGame)
+pcall(HH.CP.shutdown,quitGame)
+if not quitGame then pcall(HH.SK.off)end
+pcall(HH.MIP.shutdown,quitGame)
 pcall(HH.cleanup)
 pcall(HH.netCfgClean)
 if HH.posMode then pcall(showCursor,false)end
