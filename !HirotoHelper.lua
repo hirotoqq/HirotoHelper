@@ -1,12 +1,29 @@
 script_name('HirotoHelper')
 script_author('Hiroto')
-script_version('1.0.20')
+script_version('1.1.0')
 require'lib.moonloader'
+do
+local real,live=lua_thread,{}
+if real then
+local function keep(t)
+for i=#live,1,-1 do
+local ok,dead=pcall(function()return live[i]:status()=='dead'end)
+if ok and dead then table.remove(live,i)end
+end
+live[#live+1]=t
+return t
+end
+lua_thread=setmetatable({
+create=function(...)return keep(real.create(...))end,
+create_suspended=function(...)return keep(real.create_suspended(...))end,
+},{__index=real})
+end
+end
 do
 local ffi=require'ffi'
 local ROOT=getWorkingDirectory()
 local LIB=ROOT..'\\lib'
-local TMP=ROOT..'\\config\\HirotoHelper_libs'
+local TMP=ROOT..'\\config\\HirotoHelper\\libs'
 local AE_INIT=[==[
 local module = require("arizona-events.core")
 local IO          = module.INTERFACE.BitStream.IO
@@ -995,20 +1012,54 @@ end
 local VERSION_N=HH.verNum(VERSION)
 local UPDATES_URL='https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/updates.json'
 local SCRIPT_URL='https://raw.githubusercontent.com/hirotoqq/HirotoHelper/main/%21HirotoHelper.lua'
-local CFG_FILE='hirotohelper.ini'
+do
+local old=getWorkingDirectory()..'\\config\\'
+HH.DIR=old..'HirotoHelper\\'
+pcall(function()
+if not doesDirectoryExist(old)then createDirectory(old)end
+if not doesDirectoryExist(old..'HirotoHelper')then createDirectory(old..'HirotoHelper')end
+end)
+local t=io.open(HH.DIR..'check.tmp','wb')
+if t then t:close();os.remove(HH.DIR..'check.tmp')
+else HH.DIR=old..'HirotoHelper_'end
+local function read(p)
+local f=io.open(p,'rb')
+if not f then return end
+local v=f:read('*a')
+f:close()
+return v
+end
+local function move(from,to)
+from,to=old..from,HH.DIR..to
+local data=read(from)
+if not data or from==to or read(to)then return end
+if not os.rename(from,to)then
+local f=io.open(to,'wb')
+if not f then return end
+f:write(data);f:close()
+if read(to)==data then os.remove(from)end
+end
+end
+for _,m in ipairs({{'hirotohelper.ini','settings.ini'},{'HirotoHelper_journal.txt','journal.txt'},{'HirotoHelper_journal.txt.bak','journal.txt.bak'},
+{'HirotoHelper_backup.lua','backup.lua'},{'HirotoHelper_net_rt.dat','net.dat'},{'VisualAccessories_server.txt','acs_seen.txt'},
+{'QuickEnterByDarkP1xel.asi','QuickEnterByDarkP1xel.asi'},{'samp-cursor-patch.asi','samp-cursor-patch.asi'}})do move(m[1],m[2])end
+for _,n in ipairs({'update.json','new.lua','knock.tmp','net_auth.json','net_put.json','net_users.json','net_all.json','net_old.json','net_del.json'})do os.remove(old..'HirotoHelper_'..n)end
+for i=0,15 do os.remove(old..'HirotoHelper_net_c'..i..'.cfg')end
+end
+local CFG_FILE=HH.DIR..'settings.ini'
 local CREATOR_NAME='Hiroto'
 local YOUTUBE_URL='https://www.youtube.com/@hirotolovec'
 local TELEGRAM_URL='https://t.me/hiroto52'
 local RC_ALL,RC_LEFT=15,5
 math.randomseed(os.time())
 local S=1
-local WIN_W,WIN_H,SIDE_W,PAD=900,580,210,26
+local WIN_W,WIN_H,SIDE_W,PAD=1100,720,210,26
 local function D(n)return math.floor(n*S+0.5)end
 local function calcLayout()
 local sw,sh=getScreenResolution()
 S=math.max(0.8,math.min(1.5,sh/1080))
-WIN_W=math.min(D(900),sw-40)
-WIN_H=math.min(D(580),sh-40)
+WIN_W=math.min(D(1100),sw-40)
+WIN_H=math.min(D(720),sh-40)
 SIDE_W=D(210)
 PAD=D(26)
 end
@@ -1016,7 +1067,7 @@ local function defMain()
 return{theme=1,anim=true,speed=1.0,opacity=0.97,rounding=14,
 custom=false,winter=false,ar=0.55,ag=0.36,ab=0.96,
 particles=true,pcount=60,dim=0.55,
-px=-1,py=-1,welcomed=false,fastgrad=true,autoupdate=true,
+welcomed=false,fastgrad=true,autoupdate=true,
 minimal=false,seenN=0,confwarn=true}
 end
 local ini=inicfg.load({main=defMain(),features={},bindings={}},CFG_FILE)
@@ -1032,11 +1083,14 @@ for k,v in pairs(defMain())do
 if ini.main[k]==nil then ini.main[k]=v end
 end
 local dirty=false
-local function save()local ok=inicfg.save(ini,CFG_FILE);dirty=false;return ok end
+local function save()
+if HH.AC and HH.AC.pack then HH.AC.pack()end
+local ok=inicfg.save(ini,CFG_FILE);dirty=false;return ok end
 function HH.dirtyTick()
 if not dirty then HH.dirtySince=nil;return end
 local now=os.clock()
 if not HH.dirtySince then HH.dirtySince=now;return end
+if isKeyDown(1)and now-HH.dirtySince<15 then return end
 if now-HH.dirtySince>=1.5 then HH.dirtySince=nil;save()end
 end
 ini.wpline=ini.wpline or{
@@ -1299,7 +1353,7 @@ m.rounding=num(m.rounding,0,24,14)
 m.pcount=num(m.pcount,20,120,60)
 m.dim=num(m.dim,0.0,0.9,0.55)
 m.ar,m.ag,m.ab=num(m.ar,0,1,0.55),num(m.ag,0,1,0.36),num(m.ab,0,1,0.96)
-m.px,m.py=tonumber(m.px)or-1,tonumber(m.py)or-1
+m.px,m.py=nil,nil
 m.anim=bool(m.anim,true)
 m.custom=bool(m.custom,false)
 m.winter=bool(m.winter,false)
@@ -1380,7 +1434,7 @@ imgui.PopStyleVar();depth.alpha=depth.alpha-1
 curAlpha=prev
 end
 local function rad()return math.max(D(5),ini.main.rounding*0.7*S)end
-local function cp()return D(16)end
+local function cp()return HH.padK or D(16)end
 local function tgW()return D(44)end
 local function tgH()return D(24)end
 local function now()return(imgui.GetTime and imgui.GetTime())or os.clock()end
@@ -1395,9 +1449,9 @@ end
 HH.msg=msg
 function HH.animOn()return ini.main.anim and not ini.main.minimal end
 local dlstatus=require('moonloader').download_status
-local UPD_JSON=getWorkingDirectory()..'\\config\\HirotoHelper_update.json'
-local UPD_NEW=getWorkingDirectory()..'\\config\\HirotoHelper_new.lua'
-local UPD_BAK=getWorkingDirectory()..'\\config\\HirotoHelper_backup.lua'
+local UPD_JSON=HH.DIR..'update.json'
+local UPD_NEW=HH.DIR..'new.lua'
+local UPD_BAK=HH.DIR..'backup.lua'
 HH.upd={info=nil,available=false,checking=false,applying=false,
 apply=false,failed=false,status='',last='',t0=0,checkAt=0}
 local function readFile(path)
@@ -1545,6 +1599,77 @@ end
 function HH.plainCursor()
 if imgui.SetMouseCursor and imgui.MouseCursor then imgui.SetMouseCursor(imgui.MouseCursor.Arrow)end
 end
+HH.UI={n=0,drop={}}
+do
+local UI,on=HH.UI,imgui.OnFrame
+local function same()
+local now=(HH.hpc or os.clock)()
+local dt=math.max(0,math.min(0.1,now-(UI.at or now)))
+UI.at=now
+UI.dt=UI.dt and lerp(UI.dt,dt,0.05)or 0.01
+local x,y=getCursorPos()
+if x~=UI.x or y~=UI.y then UI.x,UI.y,UI.act=x,y,now end
+if UI.force or not UI.have or not UI.calm or not UI.calm()then return false end
+local want=now-(UI.act or 0)<0.5 and 110 or 60
+UI.n=UI.n+1
+return UI.n<math.floor(1/math.max(UI.dt,0.0005)/want+0.35)
+end
+local function hook()
+local R=imgui.GetRenderer and imgui.GetRenderer()
+UI.R=R or false
+if type(R)~='table'or not(R.NewFrame and R.EndFrame and R.d3dcontext)then return end
+local new,fin,lib=R.NewFrame,R.EndFrame,imgui.lib
+function UI.clean()
+local list=UI.drop
+if#list==0 then return end
+UI.drop={}
+for _,t in ipairs(list)do lib.ImGui_ImplDX9_ReleaseTexture(t)end
+end
+function R.NewFrame(self)
+UI.skip=same()
+if UI.skip then return end
+UI.clean()
+UI.n,UI.force=0,nil
+return new(self)
+end
+function R.EndFrame(self)
+if not UI.skip then UI.have=true;return fin(self)end
+UI.skip=nil
+self:SwitchContext()
+local data=imgui.GetDrawData()
+if data~=nil and not UI.force then lib.ImGui_ImplDX9_RenderDrawData(self.d3dcontext,data)end
+end
+for _,n in ipairs({'ReleaseTexture','CreateFontsTexture','InvalidateFontsTexture','InvalidateDeviceObjects'})do
+local f=R[n]
+if f then R[n]=function(...)UI.force=true;return f(...)end end
+end
+for _,n in ipairs({'CreateTextureFromFile','CreateTextureFromFileInMemory'})do
+local f=R[n]
+if f then
+R[n]=function(...)
+local tex=f(...)
+return tex~=nil and HH.ffi.gc(tex,function(t)UI.force=true;UI.drop[#UI.drop+1]=t end)or nil
+end
+end
+end
+end
+function imgui.OnFrame(...)
+local sub=on(...)
+local draw=sub._draw
+if draw then
+sub._draw=function(self)
+if UI.skip then return end
+if UI.R==nil then hook()end
+return draw(self)
+end
+end
+return sub
+end
+local function wake()UI.force,UI.act=true,(HH.hpc or os.clock)()end
+pcall(addEventHandler,'onWindowMessage',function(m)if m>=0x100 and m<=0x109 or m>0x200 and m<=0x20E then wake()end end)
+pcall(addEventHandler,'onD3DDeviceLost',wake)
+pcall(addEventHandler,'onD3DDeviceReset',wake)
+end
 function HH.overlay(cond,draw)
 local sub=imgui.OnFrame(cond,draw)
 sub.HideCursor=true
@@ -1569,8 +1694,10 @@ end
 local function Gap(n)imgui.SetCursorPosY(imgui.GetCursorPosY()+n)end
 local scrollCur,scrollTarget,scrollReset=0,0,false
 local function goTab(i)
+if HH.fsBuf and HH.fsBuf[0]~=0 then HH.fsBuf[0]=0;contentFade=0;scrollReset=true end
 if tab~=i then tab=i;contentFade=0;scrollReset=true;ripples={}end
 end
+function HH.mainHome()if not show then basePos=nil end end
 local function setShow(v)
 if v and not show then
 contentFade=0;scrollReset=true
@@ -1578,10 +1705,6 @@ lowFx,fpsAvg,slowT=ini.main.minimal==true,1/60,0
 end
 if not v then
 HH.HirotoBindCapture=nil
-if basePos then
-ini.main.px,ini.main.py=math.floor(basePos.x),math.floor(basePos.y)
-dirty=true
-end
 if dirty then save()end
 end
 show=v
@@ -2073,22 +2196,37 @@ if dx*dx+dy*dy>(R-m)^2 then return 0 end
 end
 return 1
 end
+local blobX,blobY,BLOB_SEG,BLOB_RING={},{},40,9
+for i=0,BLOB_SEG-1 do blobX[i],blobY[i]=math.cos(i/BLOB_SEG*2*math.pi),math.sin(i/BLOB_SEG*2*math.pi)end
 local function Blob(dl,cx,cy,r,col,a)
-local n=14
-local q=b8(a/n*T.neb*curAlpha)/255
-if q<=0 then return end
+local q=a/14*T.neb*curAlpha
+local nv,ni=BLOB_RING*BLOB_SEG+1,BLOB_SEG*3+(BLOB_RING-1)*BLOB_SEG*6
+if q<0.002 or not HH.whiteUv()or dl._VtxCurrentIdx+nv>=65000 then return end
 local base=b8(col[1])+b8(col[2])*256+b8(col[3])*65536
-local c=V2(cx,cy)
-local rPrev=r*math.sqrt(1/n)
-dl:AddCircleFilled(c,rPrev,math.floor((1-(1-q)^n)*255+0.5)*16777216+base,48)
-for k=n-1,1,-1 do
-local rk=r*math.sqrt(1-(k-1)/n)
-local w=rk-rPrev
-if w>0.01 then
-dl:AddCircle(c,rPrev+w*0.5,math.floor((1-(1-q)^k)*255+0.5)*16777216+base,48,w)
+dl:PrimReserve(ni,nv)
+local vp,ip,at,ux,uy=dl._VtxWritePtr,dl._IdxWritePtr,dl._VtxCurrentIdx,HH.uvx,HH.uvy
+local v=vp[0]
+v.pos.x,v.pos.y,v.uv.x,v.uv.y,v.col=cx,cy,ux,uy,b8(1-(1-q)^14)*16777216+base
+local n,k=1,0
+for ring=1,BLOB_RING do
+local d=ring/BLOB_RING
+local rr,c=r*d,b8(1-(1-q)^(14*(1-d*d)))*16777216+base
+for i=0,BLOB_SEG-1 do
+v=vp[n]
+v.pos.x,v.pos.y,v.uv.x,v.uv.y,v.col=cx+blobX[i]*rr,cy+blobY[i]*rr,ux,uy,c
+local here,nxt=at+n,at+n+(i==BLOB_SEG-1 and 1-BLOB_SEG or 1)
+if ring==1 then
+ip[k],ip[k+1],ip[k+2]=at,here,nxt
+k=k+3
+else
+ip[k],ip[k+1],ip[k+2]=here-BLOB_SEG,here,nxt
+ip[k+3],ip[k+4],ip[k+5]=here-BLOB_SEG,nxt,nxt-BLOB_SEG
+k=k+6
 end
-rPrev=rk
+n=n+1
 end
+end
+dl._VtxWritePtr,dl._IdxWritePtr,dl._VtxCurrentIdx=vp+nv,ip+ni,at+nv
 end
 local function drawNebula(dl,wp,W,H,t)
 if lowFx then return end
@@ -2515,9 +2653,9 @@ sha='b20d6c84c8c1b784ca3e0a48bfaa1b3ef128038cd86e297625d6962eddf2ade2'},
 sha='240c6d0daba0b01330df4897976ca749f174a56f09db4683d21282d3294fb1e4'},
 ['maps_preview.png']={dir='\\map',size=146400,
 sha='b31ec37a9b5fdc21f464d01fb821717690c09c90c6027f813dfe02a4ff450d9d'},
-['QuickEnterByDarkP1xel.asi']={dir='\\config',size=36352,
+['QuickEnterByDarkP1xel.asi']={dir='\\config\\HirotoHelper',size=36352,
 sha='b4ab6180dcac0187f594024d1ec1604ee18a54ab09348f1a219d0b62244ce47b'},
-['samp-cursor-patch.asi']={dir='\\config',size=22528,
+['samp-cursor-patch.asi']={dir='\\config\\HirotoHelper',size=22528,
 sha='41114b9d6274fc576f4d19cd5989443e999c4d44a357219e92501901530fe8f4'},
 }
 do
@@ -3268,15 +3406,6 @@ end
 return cx,cy
 end
 pcall(HH.ffi.cdef,'void* GetModuleHandleA(const char* name);')
-pcall(HH.ffi.cdef,'const char* GetCommandLineA(void);')
-HH.isLauncher=false
-do
-local ok,r=pcall(function()
-if HH.ffi.C.GetModuleHandleA('libcef.asi')~=nil then return true end
-return(HH.ffi.string(HH.ffi.C.GetCommandLineA())..' '):find(' %-arizona ')~=nil
-end)
-HH.isLauncher=ok and r==true
-end
 HH.noDoors={}
 for _,m in ipairs{581,509,481,462,521,463,510,522,461,448,468,586}do HH.noDoors[m]=true end
 function HH.doorList()
@@ -3890,6 +4019,7 @@ end
 function HH.onInitGame(playerId,hostName,settings,vehicleModels,unknown)
 HH.cp.std,HH.cp.race=nil,nil
 HH.lockAt=0
+if HH.mainHome then HH.mainHome()end
 HH.upd.checkAt=os.clock()+10
 if HH.netKick then pcall(HH.netKick)end
 if not HH.lockActive()or type(settings)~='table'then return end
@@ -5251,12 +5381,6 @@ local ok,acef=pcall(require,'arizona-events')
 if ok and type(acef)=='table'then
 HH.acef=acef
 function acef.onArizonaDisplay(packet)
-local text=type(packet)=='table'and packet.text
-if type(text)=='string'and not text:find('"playedHour"',1,true)
-and not(text:find('"minMoney"',1,true)and text:find('"maxMoney"',1,true))then
-HH.cefUiOpen=true
-HH.cefUiAt=os.clock()
-end
 return HH.safe(HH.rdDisplay,packet)
 end
 else
@@ -5425,6 +5549,18 @@ HH.features={}
 HH.featById={}
 HH.HirotoBindCapture=nil
 HH.HirotoMouseButtons={}
+HH.GROUPS={
+{name='Основное',sub='Транспорт, карта и метки',ids={'popcardoors','quickenter','carejector','fastmap','wpline'}},
+{name='Биндер',sub='Команды и действия на одну клавишу',ids={'domkrat','adrenaline','limit','parachute','sport','sbiv','fogdist'}},
+{name='Прочее',sub='Капча, чат, время, ID имущества, сокращения команд и экранные виджеты',
+ids={'timer','jt','textlovlya','texttime','textcap','kapcheb','captrain','antibattlepass','antiwbook','pluschat','settime','servertime','propertyinfo','shortcmds','keysview','keylogger','cpview','vehiclehp'}},
+{name='Скрипты',sub='Отдельные скрипты, встроенные в меню',ids={'newrestoredialogs','sampcursorpatch','delfamcarname','newmoneyseparator','oldmoneyseparator','fpsup'}},
+}
+HH.WORDS={quickenter='быстрая посадка машина дверь',servertime='часы серверное время экран',delfamcarname='семейное авто аренда окно',fpsup='фпс производительность лаги тюнинг ники тени аксессуары',
+vehiclehp='хп здоровье машина скорость',keylogger='кейлоггер клавиши нажатия',keysview='клавиатура клавиши стрим',newrestoredialogs='старые диалоги окна таб esc меню',sampcursorpatch='курсор мышь фикс',
+newmoneyseparator='деньги точки сумма разделитель',oldmoneyseparator='деньги запятые сумма разделитель',propertyinfo='дом бизнес айди номер',pluschat='чат сообщения сервера',cpview='чекпоинт цвет круг метка',
+wpline='линия круг метка точка',fastmap='карта миникарта fastmap',antibattlepass='боевой пропуск баттлпас b',antiwbook='организация меню m',fogdist='туман дальность прорисовка',limit='скорость ограничение',
+shortcmds='команды fh fbiz',settime='stime sweather погода время',captrain='капча тренировка hhcap',carejector='выкинуть пассажир eject',popcardoors='двери спилить'}
 local function registerFeature(def)
 def.enabled=imgui.new.bool(ini.features[def.id]==true)
 def.bind=def.bind==true
@@ -5432,38 +5568,38 @@ def.ctx=def.ctx or HH.ctx[def.id]
 HH.features[#HH.features+1]=def
 HH.featById[def.id]=def
 end
-registerFeature{id='popcardoors',group='Основное',name='Спиливание дверей',
+registerFeature{id='popcardoors',name='Спиливание дверей',
 desc='Спиливает передние двери у транспорта.',update=function()HH.tickDoors()end,
 onDisable=function()HH.doorsRestore()end}
-registerFeature{id='quickenter',group='Основное',name='QuickEnterByDarkP1xel',
+registerFeature{id='quickenter',name='QuickEnterByDarkP1xel',
 desc='Данный плагин модифицирует функцию посадки/высадки игрока в/из Т.С. исключая из неё анимацию открытия/закрытия двери.',
 update=function()HH.tickQuickEnter()end,
 onEnable=function()HH.asiReset('QuickEnterByDarkP1xel.asi')end,
 onDisable=function()
 HH.toast('QuickEnterByDarkP1xel','Плагин уже загружен в игру. Полностью он отключится после перезапуска игры.','info')
 end}
-registerFeature{id='carejector',group='Основное',name='Авто-выкидывание из транспорта',
+registerFeature{id='carejector',name='Авто-выкидывание из транспорта',
 desc='Автоматически выкидывает игроков из транспорта.'}
-registerFeature{id='fastmap',group='Основное',name='Фаст-мап',bind=true,
+registerFeature{id='fastmap',name='Фаст-мап',bind=true,
 desc='Показывает карту по назначенной клавише или кнопке мыши (удержание или переключение) и линию до чекпоинта. Настройки - в редакторе карты.',
 update=fastMapUpdate,
 onDisable=HH.fastMapStop,onPause=HH.fastMapStop}
-registerFeature{id='wpline',group='Основное',name='Трейсер до метки',bind=true,
+registerFeature{id='wpline',name='Трейсер до метки',bind=true,
 desc='Ставит метку-круг на вашу позицию по бинду (повторное нажатие убирает), рисует её в мире и линию от вас до неё.',update=wplineUpdate,
 onEnable=function()wplinePrevX,wplinePrevY=nil,nil end}
-registerFeature{id='domkrat',group='Биндер',name='Домкрат',bind=true,
+registerFeature{id='domkrat',name='Домкрат',bind=true,
 desc='Отправляет команду /domkrat.',command='/domkrat'}
-registerFeature{id='adrenaline',group='Биндер',name='Адреналин',bind=true,
+registerFeature{id='adrenaline',name='Адреналин',bind=true,
 desc='Отправляет команду /adrenaline.',command='/adrenaline'}
-registerFeature{id='limit',group='Биндер',name='Лимит',bind=true,
+registerFeature{id='limit',name='Лимит',bind=true,
 desc='Ставит первый лимит, затем через 100 мс - второй (значения в настройках).'}
-registerFeature{id='parachute',group='Биндер',name='Парашют',bind=true,
+registerFeature{id='parachute',name='Парашют',bind=true,
 desc='Открывает меню транспорта и переключает торможение с парашютом.'}
-registerFeature{id='sport',group='Биндер',name='Спорт-режим',bind=true,
+registerFeature{id='sport',name='Спорт-режим',bind=true,
 desc='Отправляет команду /style.',command='/style'}
-registerFeature{id='sbiv',group='Биндер',name='Сбив анимации',bind=true,
+registerFeature{id='sbiv',name='Сбив анимации',bind=true,
 desc='Отправляет команду /piss.',command='/piss'}
-registerFeature{id='fogdist',group='Биндер',name='Fogdist',bind=true,
+registerFeature{id='fogdist',name='Fogdist',bind=true,
 desc='Меняет дальность прорисовки по горячей клавише.',command='/fogdist'}
 local otherFeatures={
 {'timer','Таймер ввода капчи','Показывает время ввода капчи.'},
@@ -5493,10 +5629,10 @@ if item[1]=='keylogger'then update=function()HH.KV.classic()end end
 local off=nil
 if item[1]=='cpview'then update,off=function()HH.CP.tick()end,function()HH.CP.off()end end
 if item[1]=='vehiclehp'then update=function()HH.tickVehicleHP()end end
-registerFeature{id=item[1],group='Прочее',name=item[2],desc=item[3],
+registerFeature{id=item[1],name=item[2],desc=item[3],
 bind=item[1]=='captrain',update=update,onDisable=off,onPause=off}
 end
-registerFeature{id='newrestoredialogs',group='Скрипты',name='NewRestoreDialogs',
+registerFeature{id='newrestoredialogs',name='NewRestoreDialogs',
 desc='Возвращает старые диалоги, ESC-меню и TAB вместо новых CEF-окон, а суммы в диалогах показывает обычными числами.',
 update=function()HH.tickRestore()end,
 onEnable=function()
@@ -5506,16 +5642,16 @@ onDisable=function()
 HH.rdOff()
 HH.toast('NewRestoreDialogs','Функция выключена. Старые ESC/TAB в CEF полностью уберутся после перезахода на сервер.','info')
 end}
-registerFeature{id='sampcursorpatch',group='Скрипты',name='Samp-Cursor-Patch',
+registerFeature{id='sampcursorpatch',name='Samp-Cursor-Patch',
 desc='Нужен для фикса курсора у старых диалогов.',
 update=function()HH.tickCursorPatch()end,
 onEnable=function()HH.asiReset('samp-cursor-patch.asi')end,
 onDisable=function()
 HH.toast('Samp-Cursor-Patch','Плагин уже загружен в игру. Полностью он отключится после перезапуска игры.','info')
 end}
-registerFeature{id='delfamcarname',group='Скрипты',name='DelFamCarName',
+registerFeature{id='delfamcarname',name='DelFamCarName',
 desc='Сам закрывает окно «Аренда семейного авто».'}
-registerFeature{id='newmoneyseparator',group='Скрипты',name='NewMoneySeparator',
+registerFeature{id='newmoneyseparator',name='NewMoneySeparator',
 desc='Разделяет суммы денег точками в чате, диалогах, текстдравах и CEF-интерфейсе. Символы и модули - в настройках.',
 update=function()HH.tickMoney()end,
 onEnable=function()
@@ -5526,7 +5662,7 @@ onDisable=function()
 HH.ms.injected=false
 HH.toast('NewMoneySeparator','Функция выключена. Чтобы CEF-интерфейс вернулся к обычному виду, перезайдите на сервер.','info')
 end}
-registerFeature{id='oldmoneyseparator',group='Скрипты',name='OldMoneySeparator',
+registerFeature{id='oldmoneyseparator',name='OldMoneySeparator',
 desc='Показывает деньги по-старому, с запятыми ($1,234,567), в чате, диалогах, текстдравах и 3D-тексте.',
 onEnable=function()
 HH.toast('OldMoneySeparator','Функция включена. Для стабильной работы перезайдите на сервер: уже созданные текстдравы и 3D-тексты обновятся только после перезахода.','warn',9)
@@ -5534,11 +5670,14 @@ end,
 onDisable=function()
 HH.toast('OldMoneySeparator','Функция выключена. Уже показанные суммы вернутся к обычному виду после перезахода на сервер.','info')
 end}
-registerFeature{id='fpsup',group='Скрипты',name='FPS UP',
+registerFeature{id='fpsup',name='FPS UP',
 desc='Повышает FPS: скрывает тюнинг машин, аксессуары, объекты, ники, тени и эффекты, меняет дальность прорисовки, туман и LOD, убирает рябь вдалеке.',
 update=function()if HH.FPS.ok then HH.FPS.tick()end end,
 onEnable=function()if HH.FPS.ok then HH.FPS.env.setEnabled(true);HH.FPS.env.markDirty()end end,
 onDisable=function()if HH.FPS.ok then HH.FPS.env.setEnabled(false);HH.FPS.env.markDirty()end end}
+for _,g in ipairs(HH.GROUPS)do
+for _,id in ipairs(g.ids)do HH.featById[id].group=g.name end
+end
 HH.FPS={tab=1}
 do
 local env=setmetatable({},{__index=_G})
@@ -5799,7 +5938,7 @@ end
 configLoaded=true
 if migrate and saveConfig()then
 os.remove(LEGACY_CONFIG_FILE)
-print('[HirotoHelper] Настройки FPS UP перенесены в hirotohelper.ini, старый файл удалён.')
+print('[HirotoHelper] Настройки FPS UP перенесены в settings.ini, старый файл удалён.')
 end
 end
 patchOriginal={}
@@ -6005,7 +6144,7 @@ if playerId==getMyId()then return acsMine[0]end
 return acsOther[0]
 end
 function sampev.onSetPlayerAttachedObject(playerId,index,create,object)
-if emulatingAcs then return end
+if emulatingAcs or HH.AC and HH.AC.busy then return end
 local blocked=create and acsBlockedByMode(playerId,object.modelId)or false
 if acsList[playerId]==nil then acsList[playerId]={}end
 if create then
@@ -6258,7 +6397,7 @@ return raknetBitStreamReadInt8(bs)
 end)
 local block=false
 if ok and enabled[0]then
-if ptype==155 and(acsMine[0]or acsOther[0])then
+if ptype==155 and(acsMine[0]or acsOther[0])and not(HH.AC and HH.AC.busy)then
 block=packet155Blocked(bs,start)
 end
 end
@@ -6911,7 +7050,7 @@ HH.MIP={}
 function HH.MIP.setup()
 local MP,ffi=HH.MIP,HH.ffi
 local floor,max,min=math.floor,math.max,math.min
-local band,bor,shl,shr=bit.band,bit.bor,bit.lshift,bit.rshift
+local band,bor,shr=bit.band,bit.bor,bit.rshift
 local DXT1,DXT3,DXT5,A8,X8=0x31545844,0x33545844,0x35545844,21,22
 MP.FMT={[DXT1]=8,[DXT3]=16,[DXT5]=16,[A8]=4,[X8]=4}
 local pr,pg,pb,pa=ffi.new('int[4]'),ffi.new('int[4]'),ffi.new('int[4]'),ffi.new('int[8]')
@@ -7127,10 +7266,16 @@ local SIG={
 [19]='long(__stdcall*)(uint32_t, unsigned int, int32_t*, const void*, unsigned long)',
 [20]='long(__stdcall*)(uint32_t, unsigned int)',
 }
+pcall(ffi.cdef,'unsigned long __stdcall VirtualQuery(const void*, void*, unsigned long);')
+local region=ffi.new('uint32_t[7]')
+local function isCode(addr)
+local ok,n=pcall(function()return ffi.C.VirtualQuery(ffi.cast('const void*',addr),region,28)end)
+return not ok or n~=0 and region[4]==0x1000 and band(region[5],0xF0)~=0
+end
 local known={}
 local function method(obj,i)
 local addr=u32at(u32at(obj)+i*4)
-if not ptr(addr)then error('объект Direct3D не читается')end
+if not ptr(addr)or not known[addr]and not isCode(addr)then error('объект Direct3D не читается')end
 local m=known[addr]
 if not m then m=ffi.cast(SIG[i],addr);known[addr]=m end
 return m
@@ -7186,6 +7331,10 @@ local pool,objs,flags=ffi.new('uint32_t[3]'),ffi.new('uint32_t[3]'),ffi.new('uin
 local bad,slot,link,dict,guard,skip={},0,0,0,0,0
 local cache,cached={},0
 local off,job=false,nil
+function MP.levels(d3d)
+local ok,n=pcall(function()return method(d3d,13)(d3d)end)
+return ok and n or 1
+end
 local function pow2(v)return v>=32 and v<=2048 and band(v,v-1)==0 end
 local function reject(c)bad[c.d3d]=c.raster end
 local function check(tex)
@@ -7214,7 +7363,7 @@ end
 if filter<LINEAR or filter>MIP then return nil end
 if bad[d3d]==raster then return nil end
 c.good,c.filter=good,filter
-if not good and method(d3d,13)(d3d)==1 then return nil end
+if not good and MP.levels(d3d)==1 then reject(c);return nil end
 return c
 end
 local function find(deadline)
@@ -7302,7 +7451,9 @@ if cached>24*1048576 then cache,cached={},0 end
 cache[c.key],cached=c.out,cached+(size or 0)
 elseif HH.hpc()>deadline then c.slow=true;return false end
 end
+MP.step='замена'
 if c.out then finish(c)else reject(c)end
+MP.step=nil
 return true
 end
 local nextPass,passes=0,0
@@ -7323,7 +7474,10 @@ elseif on and not roomy()then return
 else
 local c,over=find(deadline)
 if c then
-if begin(c)then job=c end
+MP.step='чтение'
+local ok,go=pcall(begin,c)
+if not ok then reject(c)elseif go then job=c end
+MP.step=nil
 elseif over then
 off,nextPass,passes=false,os.clock()+0.5,passes+1
 if not job then bufs={}end
@@ -7333,11 +7487,12 @@ end
 end
 until HH.hpc()>deadline
 end
+for _,f in ipairs({isCode,method,create,same,level,MP.levels,begin,alive,finish})do jit.off(f)end
 MP.work=work
 end
 HH.MIPDEV={}
 function HH.MIPDEV.setup()
-local MD,MP,ffi,memory=HH.MIPDEV,HH.MIP,HH.ffi,HH.memory
+local MD,MP,ffi=HH.MIPDEV,HH.MIP,HH.ffi
 for _,d in ipairs({'void* __stdcall VirtualAlloc(void*, size_t, unsigned long, unsigned long);',
 'int __stdcall VirtualProtect(void*, size_t, unsigned long, unsigned long*);'})do pcall(ffi.cdef,d)end
 local GET,SET,DEVICE,CAPS=0x7F3550,0x7F3530,0xC97C28,0xC9BF6C
@@ -7446,6 +7601,12 @@ end
 unhook(dev)
 end
 end
+local T_LOST=ffi.typeof('long(__stdcall*)(uint32_t)')
+function MD.ready()
+local dev=device()
+return dev and ffi.cast(T_LOST,peek32(slot(dev,3)))(dev)==0
+end
+for _,f in ipairs({MD.option,MD.force,MD.ready,prepare,write,hook,unhook,state,read})do jit.off(f)end
 local SHARP,ANISO=0.5,true
 local rivalAt,rival=0,false
 local function other()
@@ -7463,11 +7624,10 @@ if MP.dead then return end
 MP.on=HH.FPS.ok and HH.FPS.env.enabled[0]and HH.FPS.env.mipFix[0]and not other()or false
 if not MP.on and not MP.used then return end
 MP.used=true
-local ok,err=pcall(function()
-MP.work()
-MD.option(MP.on)
-MD.force(MP.on,SHARP,ANISO)
-end)
+if not MD.ready()then return end
+local ok,err=pcall(MP.work)
+if ok then ok,err=pcall(MD.option,MP.on)end
+if ok then ok,err=pcall(MD.force,MP.on,SHARP,ANISO)end
 if not ok then
 MP.dead=true
 pcall(MD.option,false)
@@ -7480,13 +7640,13 @@ if quitGame or not MP.used then return end
 pcall(MD.option,false)
 pcall(MD.force,false)
 end
+jit.off(MP.tick)
 end
 HH.MIP.setup()
 HH.MIPDEV.setup()
 function HH.FPS.init()
 if not HH.FPS.ok then return end
 local E=HH.FPS.env
-pcall(createDirectory,getWorkingDirectory()..'\\config')
 E.loadConfig()
 local f=HH.feat('fpsup')
 E.enabled[0]=f and f.enabled[0]or false
@@ -7837,14 +7997,22 @@ end
 end
 end
 local tabs={
-{name='Главная',icon=1,sub='Сводка и быстрый старт'},
-{name='Функции',icon=2,sub='Выберите раздел функций'},
-{name='Настройки',icon=3,sub='Внешний вид, анимации и темы'},
-{name='Скины',icon=8,sub='Смена скина, его видишь только ты. Быстро открыть: /skins'},
+{name='Главная',icon=1,sub='Сводка и быстрый доступ'},
+{name='Функции',icon=2,sub='Всё, что можно включить и повесить на клавишу'},
+{name='Внешность',icon=8,sub='Скины и аксессуары, их видишь только ты. Открыть сразу: /skins и /acs'},
 {name='Реконнект',icon=6,sub='Переподключение и вход на любой сервер'},
 {name='Журнал',icon=7,sub='Что поймал, когда и где'},
-{name='О скрипте',icon=5,sub='Описание скрипта и управление'},
+{name='Настройки',icon=3,sub='Внешний вид меню, темы и работа хелпера'},
+{name='О скрипте',icon=5,sub='Обновления, новости и связь с автором'},
 }
+HH.TAB={home=1,feat=2,look=3,rec=4,jour=5,set=6,about=7}
+function HH.go(name,page)
+if page then
+if name=='set'then HH.setPage=page elseif name=='rec'then HH.rcPage=page elseif name=='jour'then HH.J.page=page
+elseif name=='look'then HH.LOOK.page=page elseif name=='feat'then featureGroup=page end
+end
+goTab(HH.TAB[name])
+end
 function HH.chips(list,iw)
 local dl=imgui.GetWindowDrawList()
 local start=imgui.GetCursorScreenPos()
@@ -7938,25 +8106,24 @@ end
 local function tabHome(w)
 Card('hero',w,0,function(iw)
 HH.heroTitle(iw)
-Dim('Многофункциональный помощник для Arizona RP с космическим интерфейсом.',iw)
-Dim('Быстрые бинды, работа с капчей, фаст-мап, скины, экранные виджеты и тонкая настройка внешнего вида - всё в одном меню.',iw)
-imgui.Dummy(V2(1,D(4)))
-local bw=math.floor((iw-D(12))/2)
-if Button('Открыть функции',bw,D(40),'primary','home_feat')then goTab(2)end
-imgui.SameLine(0,D(12))
-if Button('Выбрать тему',bw,D(40),'secondary','home_theme')then HH.setPage=2;goTab(3)end
+Dim('Помощник для Arizona RP: бинды, капча, карта, скины и аксессуары, журнал ловли и виджеты на экране.',iw)
 end)
 local on,total,binds=countFeatures()
+local C,worn=HH.SK.cfg,#HH.AC.cfg.worn
+local today,n=os.date('%d.%m.%Y'),0
+for _,r in ipairs(HH.J.list)do if r.ok==1 and os.date('%d.%m.%Y',r.t)==today then n=n+1 end end
 local th=themes[ini.main.theme]or themes[1]
-local gap=D(12)
-local cw=(w-gap*2)/3
 local tiles={
-{'Функции',string.format('%d из %d',on,total),'включено сейчас'},
-{'Бинды',tostring(binds),'клавиш назначено'},
-{'Тема',th.name,th.sub},
+{'Функции',string.format('%d из %d',on,total),binds>0 and'клавиш назначено: '..binds or'включить и настроить',function()HH.go('feat')end},
+{'Внешность',C.skin>=0 and'Скин '..C.skin or'Свой скин',worn>0 and'вещей надето: '..worn or'скины и аксессуары',function()HH.go('look')end},
+{'Поймано сегодня',tostring(n),'открыть журнал',function()HH.go('jour',1)end},
+{'Тема',th.name,'сменить оформление',function()HH.go('set',2)end},
 }
+local gap=D(12)
+local cw=(w-gap*(#tiles-1))/#tiles
 for i,t in ipairs(tiles)do
 if i==1 then imgui.SetCursorPosX(D(10))else imgui.SameLine(0,gap)end
+local p=imgui.GetCursorScreenPos()
 Card('home_t'..i,cw,D(104),function(iw)
 Dim(t[1],iw)
 Gap(-D(6))
@@ -7964,28 +8131,30 @@ pushFont(fonts.h);imgui.Text(t[2]);popFont(fonts.h)
 Gap(-D(6))
 pushText(T.accent2);imgui.Text(t[3]);popText()
 end)
+local c=imgui.GetIO().MouseClickedPos[0]
+if imgui.IsMouseReleased(0)and imgui.IsWindowHovered()and imgui.IsMouseHoveringRect(p,V2(p.x+cw,p.y+D(104)))
+and c.x>=p.x and c.x<=p.x+cw and c.y>=p.y and c.y<=p.y+D(104)then t[4]()end
 end
-Card('quick',w,0,function(iw)
-pushFont(fonts.h);imgui.Text('Быстрый старт');popFont(fonts.h)
+Card('home_on',w,0,function(iw)
+pushFont(fonts.h);imgui.Text('Сейчас работает');popFont(fonts.h)
+local names={}
+for _,f in ipairs(HH.features)do if f.enabled[0]then names[#names+1]=f.name end end
+if#names==0 then Dim('Пока ничего не включено. Открой «Функции» и включи нужное тумблером.',iw)
+else HH.chips(names,iw)end
 imgui.Dummy(V2(1,D(2)))
-HH.step(1,'Включи нужные функции',
-'Во вкладке «Функции» переключи тумблер напротив модуля.',iw)
-HH.step(2,'Назначь клавишу',
-'Нажми «Назначить бинд», затем клавишу, боковую кнопку мыши или сочетание вроде Ctrl + 1. Backspace убирает бинд, Esc отменяет.',iw)
-HH.step(3,'Настрой под себя',
-'Шестерёнка на карточке открывает параметры функции, а внешний вид и темы меняются во вкладке «Настройки».',iw)
+if Button('Открыть функции',iw,D(38),'primary','home_feat')then HH.go('feat')end
+end)
+Card('quick',w,0,function(iw)
+pushFont(fonts.h);imgui.Text('Подсказки');popFont(fonts.h)
+HH.keyRow('/'..CMD..(HH.menuKeyName()and('  или  '..HH.menuKeyName())or''),'Открыть и закрыть меню. Клавишу можно сменить в «Настройках».',iw)
+HH.keyRow('Поиск сверху','Находит функции и разделы по любому слову: «капча», «деньги», «скин».',iw)
+HH.keyRow('Бинд','Клавиша, кнопка мыши или сочетание вроде Ctrl + 1. Backspace убирает, Esc отменяет.',iw)
 end)
 end
-HH.groupInfo={
-['Основное']='Транспорт, карта и метки',
-['Биндер']='Команды и действия на одну клавишу',
-['Прочее']='Капча, чат, время, ID имущества, сокращения команд и экранные виджеты',
-['Скрипты']='Отдельные скрипты, встроенные в меню',
-}
 HH.fsBuf=imgui.new.char[64]()
 function HH.fsMatch(f,words)
 if not f._hay then
-local src=tostring(f.name)..' '..tostring(f.desc)..' '..tostring(f.group or'Прочее')
+local src=f.name..' '..f.desc..' '..(f.group or'')..' '..(HH.WORDS[f.id]or'')
 local ok,s=pcall(function()return u8:decode(src)end)
 f._hay=HH.rlower(ok and s or src)
 end
@@ -7995,11 +8164,12 @@ end
 return true
 end
 function HH.featCard(f,w,tag)
-local hasGear=HH.modals[f.id]and f.id~='captrain'
+local hasGear=HH.modals[f.id]
 local rw=tgW()+D(24)
 if f.bind then rw=rw+D(166)end
 if hasGear then rw=rw+D(40)end
-Card('f_'..f.id,w,D(74),function(iw,p,h)
+HH.padK=D(12)
+Card('f_'..f.id,w,D(66),function(iw,p,h)
 pushFont(fonts.h);imgui.Text(f.name);popFont(fonts.h)
 Gap(-D(6))
 Dim((tag and('['..tag..'] ')or'')..f.desc,iw-rw+D(10))
@@ -8010,67 +8180,16 @@ HH.featChanged(f)
 end
 if f.bind then showFeatureBinding(f,p,w,h)end
 if hasGear then HH.gearButton(f,p,w,h)end
-if f.id=='captrain'then
-imgui.Dummy(V2(1,D(3)))
-if Button('Настройки',D(130),D(32),'secondary','captrain_settings')then
-HH.modalReq='captrain'
-end
-end
 end,f.enabled[0])
+HH.padK=nil
 end
 local function tabFeatures(w)
-local groups={'Основное','Биндер','Прочее','Скрипты'}
-imgui.SetCursorPosX(D(10))
-local okh,fh=pcall(imgui.GetFrameHeight)
-if not okh or type(fh)~='number'then fh=D(30)end
-local hasText=HH.fsBuf[0]~=0
-local clearW=D(100)
-local sw=w-D(20)-(hasText and(clearW+D(10))or 0)
-if HH.input('##fsearch',HH.fsBuf,63,sw)then scrollReset=true end
-if not hasText and HH.fsBuf[0]==0 then
-local mn=imgui.GetItemRectMin()
-local okp,fp=pcall(function()return imgui.GetStyle().FramePadding end)
-local px,py=D(8),D(4)
-if okp and fp then px,py=fp.x,fp.y end
-imgui.GetWindowDrawList():AddText(V2(mn.x+px,mn.y+py),u32(T.dim,0.65),'Поиск по функциям...')
-end
-if hasText then
-imgui.SameLine(0,D(10))
-if Button('Очистить',clearW,fh,'secondary','fs_clear')then
-HH.fsBuf[0]=0;scrollReset=true
-end
-end
-Gap(D(8))
-local words={}
-do
-local raw=HH.ffi.string(HH.fsBuf)
-local okq,q=pcall(function()return HH.rlower(u8:decode(raw))end)
-if not okq then q=raw:lower()end
-for wd in q:gmatch('%S+')do words[#words+1]=wd end
-end
-if#words>0 then
-layoutOffset=0
-imgui.SetCursorPosX(D(10))
-local res={}
-for _,f in ipairs(HH.features)do
-if HH.fsMatch(f,words)then res[#res+1]=f end
-end
-pushFont(fonts.h);imgui.Text('Результаты поиска');popFont(fonts.h)
-imgui.SameLine(0,D(12))
-Dim('найдено '..#res)
-if#res==0 then
-Gap(-D(2))
-imgui.SetCursorPosX(D(10))
-Dim('Ничего не найдено. Попробуйте другое слово.',w)
-end
-for _,f in ipairs(res)do HH.featCard(f,w,f.group or'Прочее')end
-return
-end
+local groups=HH.GROUPS
 imgui.SetCursorPosX(D(10))
 local gap=D(10)
 local bw=(w-gap*(#groups-1))/#groups
-for i,group in ipairs(groups)do
-if Button(group,bw,D(38),i==featureGroup and'primary'or'secondary',
+for i,g in ipairs(groups)do
+if Button(g.name,bw,D(38),i==featureGroup and'primary'or'secondary',
 'feature_group_'..i)then
 if featureGroup~=i then
 featureGroupDir=i>featureGroup and 1 or-1
@@ -8085,38 +8204,76 @@ end
 Gap(D(12))
 layoutOffset=(1-featureGroupAnim)*D(28)*featureGroupDir
 imgui.SetCursorPosX(D(10)+layoutOffset)
-local group=groups[featureGroup]
-local total,on=0,0
-for _,f in ipairs(HH.features)do
-if(f.group or'Прочее')==group then
-total=total+1
-if f.enabled[0]then on=on+1 end
-end
-end
+local group,on=groups[featureGroup],0
+for _,id in ipairs(group.ids)do if HH.featById[id].enabled[0]then on=on+1 end end
 local ck=stagger()
 pushA(baseAlpha*ck)
-pushFont(fonts.h);imgui.Text(group);popFont(fonts.h)
+pushFont(fonts.h);imgui.Text(group.name);local hh=imgui.GetTextLineHeight();popFont(fonts.h)
 imgui.SameLine(0,D(12))
-Dim(string.format('включено %d из %d',on,total))
-Gap(-D(6))
-imgui.SetCursorPosX(D(10)+layoutOffset)
-Dim(HH.groupInfo[group]or'')
+imgui.SetCursorPosY(imgui.GetCursorPosY()+(hh-imgui.GetTextLineHeight())/2+D(1))
+Dim(string.format('%s. Включено %d из %d',group.sub,on,#group.ids))
 popA(baseAlpha)
-local count=0
-for _,f in ipairs(HH.features)do
-if(f.group or'Прочее')==group then
-count=count+1
-HH.featCard(f,w)
-end
-end
-if count==0 then
-Dim('В этой группе пока нет модулей.',w)
-end
+for _,id in ipairs(group.ids)do HH.featCard(HH.featById[id],w)end
 layoutOffset=0
+end
+HH.PLACES={
+{'Скины','скин скинченджер внешность одежда персонаж /skins',function()HH.go('look',1)end,'Внешность'},
+{'Аксессуары','аксессуары вещи шляпа маска рюкзак крылья нимб плащ чемодан /acs',function()HH.go('look',2)end,'Внешность'},
+{'Коллекции аксессуаров','коллекция сет набор легендарный лич друид ведьма медведь фрирен панк масоны всадник мечник',function()HH.go('look',3)end,'Внешность'},
+{'Мои сеты','набор сет сохранить вещи аксессуары',function()HH.go('look',4)end,'Внешность'},
+{'Серверы','сервер войти ник реконнект переподключиться зайти',function()HH.go('rec',1)end,'Реконнект'},
+{'Подключение','пауза попытки команда recc реконнект',function()HH.go('rec',2)end,'Реконнект'},
+{'Журнал поимок','журнал поймал дом бизнес заметка капча статистика',function()HH.go('jour',1)end,'Журнал'},
+{'Вид меню','анимации космос частицы прозрачность скругление минимализм окно снег',function()HH.go('set',1)end,'Настройки'},
+{'Темы','тема цвет акцент оформление зимняя',function()HH.go('set',2)end,'Настройки'},
+{'Клавиша меню','клавиша открытия f2 бинд меню',function()HH.go('set',3)end,'Настройки'},
+{'Кристалл над игроками','кристалл метка над головой пользователи хелпера онлайн',function()HH.go('set',3)end,'Настройки'},
+{'Конфликты скриптов','конфликт совместимость скрипты мешают',function()HH.go('set',3)end,'Настройки'},
+{'Обновление','обновить версия обновление новости что нового автор ютуб телеграм',function()HH.go('about')end,'О скрипте'},
+}
+function HH.fsWords()
+if HH.fsBuf[0]==0 then return end
+local raw=HH.ffi.string(HH.fsBuf)
+if HH.fsRaw~=raw then
+local okq,q=pcall(function()return HH.rlower(u8:decode(raw))end)
+HH.fsRaw,HH.fsList=raw,{}
+for wd in(okq and q or raw:lower()):gmatch('%S+')do table.insert(HH.fsList,wd)end
+end
+return#HH.fsList>0 and HH.fsList or nil
+end
+function HH.searchBody(w,words)
+local res,places={},{}
+for _,f in ipairs(HH.features)do if HH.fsMatch(f,words)then res[#res+1]=f end end
+for _,q in ipairs(HH.PLACES)do
+q.hay=q.hay or HH.rlower(u8:decode(q[1]..' '..q[2]..' '..q[4]))
+local ok=true
+for _,wd in ipairs(words)do ok=ok and q.hay:find(wd,1,true)end
+if ok then places[#places+1]=q;q.hit=HH.rlower(u8:decode(q[1])):find(words[1],1,true)end
+end
+imgui.SetCursorPosX(D(10))
+pushFont(fonts.h);imgui.Text('Найдено: '..#res+#places);popFont(fonts.h)
+if#res+#places==0 then
+imgui.SetCursorPosX(D(10))
+Dim('Попробуй другое слово, например «капча», «деньги» или «скин».',w)
+end
+local function place(i,q)
+HH.padK=D(12)
+Card('fp_'..i,w,D(58),function(iw,p,h)
+pushFont(fonts.h);imgui.Text(q[1]);popFont(fonts.h)
+Gap(-D(6))
+Dim('Раздел «'..q[4]..'»',iw-D(140))
+imgui.SetCursorScreenPos(V2(p.x+w-D(132),p.y+(h-D(34))/2))
+if Button('Открыть',D(120),D(34),'secondary','fp_go'..i)then q[3]();HH.fsBuf[0]=0 end
+end)
+HH.padK=nil
+end
+for i,q in ipairs(places)do if q.hit then place(i,q)end end
+for _,f in ipairs(res)do HH.featCard(f,w,f.group)end
+for i,q in ipairs(places)do if not q.hit then place(i,q)end end
 end
 local function resetSettings()
 local old,d=ini.main,defMain()
-for _,k in ipairs({'theme','custom','winter','ar','ag','ab','px','py','welcomed','seenN'})do d[k]=old[k]end
+for _,k in ipairs({'theme','custom','winter','ar','ag','ab','welcomed','seenN'})do d[k]=old[k]end
 ini.main=d
 ui.anim[0],ui.speed[0]=d.anim,d.speed
 ui.opacity[0],ui.rounding[0]=d.opacity,d.rounding
@@ -8176,12 +8333,9 @@ end)
 imgui.SetCursorPosX(D(10))
 local ck=stagger()
 pushA(baseAlpha*ck)
-local rowGap=D(12)
-local bw=(w-rowGap)/2
-if Button('Сохранить',bw,D(40),'primary','save')then save()end
-imgui.SameLine(0,rowGap)
+local bw=D(260)
 local armed=resetArm>0
-if Button(armed and'Нажми ещё раз'or'Сбросить',bw,D(40),'danger','reset')then
+if Button(armed and'Нажми ещё раз'or'Сбросить вид меню',bw,D(38),'danger','reset')then
 if armed then resetArm=0;resetSettings()else resetArm=3 end
 end
 hoverFx('Сброс не затрагивает тему и акцент')
@@ -8313,20 +8467,14 @@ end
 HH.setPage=1
 function HH.tabSettings(w)
 imgui.SetCursorPosX(D(10))
-local page=HH.segTabs({'Общие','Темы'},HH.setPage,w,'set_page_',D(38))
+local page=HH.segTabs({'Вид меню','Темы','Работа хелпера'},HH.setPage,w,'set_page_',D(38))
 if page~=HH.setPage then
 HH.setPage=page
 contentFade=0;scrollReset=true
 end
 Gap(D(6))
-if HH.setPage==2 then tabThemes(w)else tabSettings(w)end
+if HH.setPage==2 then tabThemes(w)elseif HH.setPage==3 then HH.tabWork(w)else tabSettings(w)end
 end
-HH.aboutDesc={
-['Основное']='Работа с транспортом и картой: спил дверей, выкидывание пассажиров, быстрая карта по клавише и метка-трейсер прямо в игровом мире.',
-['Биндер']='Команды и действия на одну клавишу или боковую кнопку мыши: домкрат, адреналин, лимит, парашют, спорт-режим, сбив анимации и Fogdist.',
-['Скрипты']='Отдельные скрипты, встроенные в меню: NewRestoreDialogs, DelFamCarName, NewMoneySeparator, OldMoneySeparator и FPS UP. Включаются так же, как обычные функции.',
-['Прочее']='Всё для капчи и экрана: таймер и тренировка капчи, текст после покупки, центрирование окна капчи, защита от случайных окон, плюс-чат, смена погоды и времени, серверное время, ID дома или бизнеса после покупки разрешения (Property Info), сокращения команд /fh и /fbiz.',
-}
 HH.servers={}
 do
 local list={
@@ -8387,7 +8535,7 @@ if curl then
 pcall(HH.ffi.cdef,'unsigned int WinExec(const char* lpCmdLine, unsigned int uCmdShow);')
 pcall(function()HH.ffi.C.WinExec(HH.q(curl)..' -s -o NUL -m 2 --connect-timeout 2 http://'..host,0)end)
 end
-local tmp=getWorkingDirectory()..'\\config\\HirotoHelper_knock.tmp'
+local tmp=HH.DIR..'knock.tmp'
 pcall(downloadUrlToFile,'http://'..host,tmp,function(_,status)
 if status==dlstatus.STATUSEX_ENDDOWNLOAD then os.remove(tmp)end
 end)
@@ -8684,7 +8832,7 @@ if shown==0 then Dim('Ничего не найдено.',iw)end
 end)
 end
 HH.J={list={},bad={},shown=60,page=1,period=4,kind=1,srv='',fails=false,h={}}
-HH.J.file=getWorkingDirectory()..'\\config\\HirotoHelper_journal.txt'
+HH.J.file=HH.DIR..'journal.txt'
 function HH.J.setup()
 local J,KINDS=HH.J,{'house','biz','car'}
 local KNAME={house='Дом',biz='Бизнес',car='Транспорт'}
@@ -9217,7 +9365,7 @@ HH.curW=iw
 pushFont(fonts.h);imgui.Text('Запись');popFont(fonts.h)
 HH.chk('Вести журнал',c,'on')
 HH.chk('Записывать неудачные попытки',c,'tries')
-HH.note('Журнал хранится только на вашем компьютере, файл HirotoHelper_journal.txt в папке moonloader\\config.')
+HH.note('Журнал хранится только на вашем компьютере, файл config\\HirotoHelper\\journal.txt.')
 HH.curW=prevW
 end)
 Card('j_files',w,0,function(iw)
@@ -9235,7 +9383,7 @@ if Button(armed and'Точно удалить всё?'or'Очистить жур
 if armed then J.list,J.bad,J.pend,J.edit,J.clrAt={},{},nil,nil,nil;sort();J.save()
 else J.clrAt=os.clock()end
 end
-Dim('Перед очисткой остаётся копия: HirotoHelper_journal.txt.bak в той же папке.',iw)
+Dim('Перед очисткой остаётся копия: journal.txt.bak в той же папке.',iw)
 end)
 end
 function J.tab(w)
@@ -9400,6 +9548,7 @@ HH.confRules={
 {pat={'skinchanger','skin changer','fskin'},test=function()return HH.SK.cfg.skin>=0 end,what='смена скина'},
 {pat={'mipfix'},fids={'fpsup'},what='рябь на текстурах (FPS UP)'},
 {pat={'checkpointeditor'},fids={'cpview'},what='вид чекпоинта'},
+{pat={'visualaccessories'},test=function()return#HH.AC.cfg.worn>0 end,what='аксессуары'},
 {pat={'keylogger'},fids={'keylogger'},what='KeyLogger'},
 {pat={'pluschat'},fids={'pluschat'},what='плюс-чат'},
 {pat={'quickenter'},fids={'quickenter'},what='QuickEnter'},
@@ -9451,7 +9600,7 @@ if#res>0 and ini.main.confwarn then
 local names={}
 for i=1,math.min(3,#res)do names[i]=u8(res[i].name)end
 HH.toast('Возможен конфликт скриптов',table.concat(names,', ')..(#res>3 and(' и ещё '..(#res-3))or'')
-..'. Подробности - во вкладке «О скрипте».','warn',10)
+..'. Подробности: «Настройки», страница «Работа хелпера».','warn',10)
 end
 end
 function HH.confLine(text,col)
@@ -9485,20 +9634,55 @@ HH.curW=prevW
 imgui.Dummy(V2(1,D(6)))
 if Button('Проверить сейчас',iw,D(36),'secondary','conf_scan')then HH.confScan()end
 end
+function HH.tabWork(w)
+Card('ab_open',w,0,function(iw,p,h)
+local f=HH.menuKey
+local bw,dw,bh=D(170),D(130),D(34)
+pushFont(fonts.h);imgui.Text('Клавиша открытия');popFont(fonts.h)
+Gap(-D(6))
+Dim('Открывает и закрывает хелпер. Команда /'..CMD..' работает всегда.',iw-bw-dw-D(24))
+local x,y=p.x+w-cp()-bw,p.y+(h-bh)/2
+if f.bindCode~=0x71 or(f.bindMods or 0)>0 then
+imgui.SetCursorScreenPos(V2(x-D(8)-dw,y))
+if Button('Вернуть F2',dw,bh,'secondary','menukey_def')then HH.setBind(f,0x71)end
+end
+imgui.SetCursorScreenPos(V2(x,y))
+HH.bindToggle(f,bw,bh,'bind_')
+end)
+Card('ab_net',w,0,function(iw)
+pushFont(fonts.h);imgui.Text('Пользователи хелпера');popFont(fonts.h)
+imgui.Dummy(V2(1,D(4)))
+local N=HH.net
+HH.infoRow('Сейчас онлайн',N.ok and tostring(N.online)or'-',iw)
+HH.infoRow('За последние 24 часа',N.ok and tostring(N.total)or'-',iw)
+HH.infoRow('Обновлено',N.last or'-',iw)
+HH.infoRow('Хелпер-игроков рядом',tostring(#HH.lab.list),iw)
+if N.err and N.err~=''then HH.infoRow('Ошибка',N.err,iw)end
+imgui.Dummy(V2(1,D(8)))
+local hl=ini.hhlabel
+local function tgRow(id,ptr,key,text,tip)
+if Toggle(id,ptr,tip)then hl[key]=ptr[0];dirty=true end
+imgui.SameLine(0,D(10))
+imgui.Text(text)
+end
+tgRow('hhlabel',HH.labOn,'enabled','Кристалл над игроками с хелпером',
+'Показывать кристалл над игроками, которые пользуются хелпером')
+Gap(-D(2))
+Dim('Кристалл - объект в мире: уменьшается с расстоянием вместе с игроком и всегда висит над головой, '
+..'не закрывая его. Его видят все, у кого включена эта настройка, над всеми, кто пользуется хелпером.',iw)
+end)
+Card('ab_conf',w,0,function(iw)HH.confBody(iw)end)
+Card('ab_files',w,0,function(iw)
+pushFont(fonts.h);imgui.Text('Файлы');popFont(fonts.h)
+Dim('Настройки, журнал и списки лежат в одной папке: moonloader\\config\\HirotoHelper. Её можно скопировать целиком, чтобы перенести хелпер на другой компьютер.',iw)
+end)
+end
 local function tabAbout(w)
 local U0=HH.upd
 if not U0.info and not U0.checking and not U0.applying and not HH.newsTried then
 HH.newsTried=true
 HH.checkUpdates(true,true)
 end
-Card('ab_hero',w,0,function(iw)
-HH.heroTitle(iw)
-Dim('Hiroto Helper - многофункциональный помощник для игры на Arizona RP (MoonLoader). '
-..'Он собирает в одном меню всё, что нужно для комфортной игры: быстрые бинды, работу с капчей, фаст-мап, смену скина, '
-..'экранные виджеты и тонкую настройку внешнего вида.',iw)
-Dim('Каждая функция включается отдельно, а многие можно повесить на клавишу или боковую кнопку мыши. '
-..'Интерфейс работает на mimgui и подстраивается под разрешение экрана.',iw)
-end)
 Card('ab_update',w,0,function(iw)
 local U=HH.upd
 local dl=imgui.GetWindowDrawList()
@@ -9584,7 +9768,7 @@ if st=='new'and U.info and type(U.info.changelog)=='string'and U.info.changelog~
 Dim('Что нового: '..U.info.changelog,iw)
 imgui.Dummy(V2(1,D(6)))
 end
-HH.infoRow('Установленная версия','v'..VERSION,iw)
+HH.infoRow('Установленная версия','v'..VERSION..', автор '..CREATOR_NAME,iw)
 HH.infoRow('Последняя проверка',U.last~=''and U.last or'-',iw)
 imgui.Dummy(V2(1,D(8)))
 local prevW=HH.curW
@@ -9609,106 +9793,6 @@ if not busy then HH.checkUpdates(true)end
 end
 end
 end)
-Card('ab_open',w,0,function(iw,p,h)
-local f=HH.menuKey
-local bw,dw,bh=D(170),D(130),D(34)
-pushFont(fonts.h);imgui.Text('Клавиша открытия');popFont(fonts.h)
-Gap(-D(6))
-Dim('Открывает и закрывает хелпер. Команда /'..CMD..' работает всегда.',iw-bw-dw-D(24))
-local x,y=p.x+w-cp()-bw,p.y+(h-bh)/2
-if f.bindCode~=0x71 or(f.bindMods or 0)>0 then
-imgui.SetCursorScreenPos(V2(x-D(8)-dw,y))
-if Button('Вернуть F2',dw,bh,'secondary','menukey_def')then HH.setBind(f,0x71)end
-end
-imgui.SetCursorScreenPos(V2(x,y))
-HH.bindToggle(f,bw,bh,'bind_')
-end)
-Card('ab_net',w,0,function(iw)
-pushFont(fonts.h);imgui.Text('Пользователи хелпера');popFont(fonts.h)
-imgui.Dummy(V2(1,D(4)))
-local N=HH.net
-HH.infoRow('Сейчас онлайн',N.ok and tostring(N.online)or'-',iw)
-HH.infoRow('За последние 24 часа',N.ok and tostring(N.total)or'-',iw)
-HH.infoRow('Обновлено',N.last or'-',iw)
-HH.infoRow('Хелпер-игроков рядом',tostring(#HH.lab.list),iw)
-if N.err and N.err~=''then HH.infoRow('Ошибка',N.err,iw)end
-imgui.Dummy(V2(1,D(8)))
-local hl=ini.hhlabel
-local function tgRow(id,ptr,key,text,tip)
-if Toggle(id,ptr,tip)then hl[key]=ptr[0];dirty=true end
-imgui.SameLine(0,D(10))
-imgui.Text(text)
-end
-tgRow('hhlabel',HH.labOn,'enabled','Кристалл над игроками с хелпером',
-'Показывать кристалл над игроками, которые пользуются хелпером')
-Gap(-D(2))
-Dim('Кристалл - объект в мире: уменьшается с расстоянием вместе с игроком и всегда висит над головой, '
-..'не закрывая его. Его видят все, у кого включена эта настройка, над всеми, кто пользуется хелпером.',iw)
-end)
-Card('ab_feat',w,0,function(iw)
-pushFont(fonts.h);imgui.Text('Возможности');popFont(fonts.h)
-imgui.Dummy(V2(1,D(2)))
-local aboutGroups={'Основное','Биндер','Прочее','Скрипты'}
-for gi,group in ipairs(aboutGroups)do
-HH.sub(group)
-Gap(-D(4))
-Dim(HH.aboutDesc[group],iw)
-Gap(-D(2))
-local names={}
-for _,f in ipairs(HH.features)do
-if(f.group or'Прочее')==group then names[#names+1]=f.name end
-end
-HH.chips(names,iw)
-if gi<#aboutGroups then imgui.Dummy(V2(1,D(6)))end
-end
-end)
-Card('ab_keys',w,0,function(iw)
-pushFont(fonts.h);imgui.Text('Управление');popFont(fonts.h)
-imgui.Dummy(V2(1,D(2)))
-HH.keyRow('/'..CMD..(HH.menuKeyName()and('  или  '..HH.menuKeyName())or''),'Открыть или закрыть это меню.',iw)
-HH.keyRow('Esc','Закрыть окно настроек функции, затем само меню.',iw)
-HH.keyRow('Backspace','Пока назначается бинд - убрать бинд у функции.',iw)
-HH.keyRow('Бок. 1 / Бок. 2','Боковые кнопки мыши тоже можно назначить на функцию.',iw)
-HH.keyRow('ЛКМ','Меню и окна настроек можно двигать: зажми пустое место окна и тяни. Позиция запоминается, двойной клик по окну настроек возвращает его на место.',iw)
-end)
-Card('ab_tabs',w,0,function(iw)
-pushFont(fonts.h);imgui.Text('Разделы меню');popFont(fonts.h)
-imgui.Dummy(V2(1,D(2)))
-local descriptions={
-'Приветствие, сводка по включённым функциям и быстрый старт.',
-'Модули скрипта, разделённые на «Основное», «Биндер», «Прочее» и «Скрипты». Здесь включаются функции, назначаются бинды и открываются настройки.',
-'Анимации, космический фон, прозрачность и скругление окна. Здесь же раздел «Темы»: готовые цветовые схемы и свой акцентный цвет.',
-'Все скины игры и Arizona с картинками и поиском. Скин видишь только ты, бег и походка остаются от настоящего. Команда /skins.',
-'Переподключение к текущему серверу и вход на любой сервер Arizona RP. Для каждого сервера можно сохранить свой ник.',
-'Список пойманных домов, бизнесов и транспорта: дата, сервер, время капчи и заметки. Записывается сам.',
-'Описание скрипта, управление и сведения об авторе.',
-}
-local dl=imgui.GetWindowDrawList()
-for i,tb in ipairs(tabs)do
-local p=imgui.GetCursorScreenPos()
-local d=D(34)
-dl:AddRectFilled(p,V2(p.x+d,p.y+d),u32(lerpColor(T.bg,T.accent,0.20),0.9),D(9))
-drawIcon(tb.icon,dl,p.x+d/2,p.y+d/2,u32(T.accent2),D(8))
-imgui.Indent(d+D(14))
-imgui.Text(tb.name)
-Gap(-D(6))
-Dim(descriptions[i],iw-d-D(14))
-imgui.Unindent(d+D(14))
-local h=math.max(d,imgui.GetItemRectMax().y-p.y)
-imgui.SetCursorScreenPos(p)
-imgui.Dummy(V2(iw,h))
-end
-end)
-Card('ab_info',w,0,function(iw)
-pushFont(fonts.h);imgui.Text('Сведения');popFont(fonts.h)
-imgui.Dummy(V2(1,D(2)))
-HH.infoRow('Версия',VERSION,iw)
-HH.infoRow('Команда','/'..CMD,iw)
-HH.infoRow('Автор',CREATOR_NAME,iw)
-HH.infoRow('Платформа','MoonLoader (Arizona RP)',iw)
-HH.infoRow('Файл настроек','moonloader/config/'..CFG_FILE,iw)
-end)
-Card('ab_conf',w,0,function(iw)HH.confBody(iw)end)
 Card('ab_news',w,0,function(iw)HH.newsBody(iw)end)
 Card('ab_creator',w,0,function(iw)
 pushFont(fonts.h);imgui.Text('Создатель');popFont(fonts.h)
@@ -12459,7 +12543,7 @@ curAlpha=prevA
 end
 )
 imgui.OnFrame(function()return HH.mapEdit==true end,function()HH.drawMapEditor();HH.plainCursor()end)
-local tabFns={tabHome,tabFeatures,HH.tabSettings,function(w)HH.SK.tabDraw(w)end,HH.tabReconnect,HH.J.tab,tabAbout}
+local tabFns={tabHome,tabFeatures,function(w)HH.LOOK.tab(w)end,HH.tabReconnect,HH.J.tab,HH.tabSettings,tabAbout}
 imgui.OnInitialize(function()
 calcLayout()
 imgui.GetIO().IniFilename=nil
@@ -12485,7 +12569,7 @@ end
 applyStyle()
 syncStars()
 end)
-WIN_FLAGS=imgui.WindowFlags.NoTitleBar+imgui.WindowFlags.NoResize
+WIN_FLAGS=imgui.WindowFlags.NoTitleBar+imgui.WindowFlags.NoResize+imgui.WindowFlags.NoMove
 +imgui.WindowFlags.NoScrollbar+imgui.WindowFlags.NoScrollWithMouse
 +imgui.WindowFlags.NoCollapse+imgui.WindowFlags.NoSavedSettings
 CHILD_FLAGS=imgui.WindowFlags.NoScrollbar+imgui.WindowFlags.NoScrollWithMouse
@@ -12550,16 +12634,24 @@ imgui.BeginChild('##content',V2(CW,H),false,CHILD_FLAGS)
 local cdl=imgui.GetWindowDrawList()
 local cs=D(34)
 imgui.SetCursorPos(V2(PAD,D(20)))
-pushFont(fonts.title);imgui.Text(tabs[tab].name);popFont(fonts.title)
+local words=HH.fsWords()
+pushFont(fonts.title);imgui.Text(words and'Поиск'or tabs[tab].name);popFont(fonts.title)
 local ly=imgui.GetCursorScreenPos()
 GradRect(cdl,V2(ly.x+PAD,ly.y+D(1)),V2(ly.x+PAD+D(52),ly.y+D(4)),
 T.accent,T.accent2,D(2),1)
 imgui.SetCursorPosY(imgui.GetCursorPosY()+D(8))
 imgui.SetCursorPosX(PAD)
-Dim(tabs[tab].sub)
+Dim(words and'Функции и разделы по всему хелперу'or tabs[tab].sub)
 local bodyY=imgui.GetCursorPosY()+D(14)
 imgui.SetCursorPos(V2(CW-PAD-cs,D(22)))
 if CloseButton('x',cs)then setShow(false)end
+local sw=D(250)
+imgui.SetCursorPos(V2(CW-PAD-cs-D(12)-sw,D(24)))
+if HH.input('##fsearch',HH.fsBuf,63,sw)then scrollReset=true end
+if HH.fsBuf[0]==0 then
+local a,b=imgui.GetItemRectMin(),imgui.GetItemRectMax()
+cdl:AddText(V2(a.x+D(11),(a.y+b.y-imgui.GetTextLineHeight())/2),u32(T.dim,0.7),'Поиск по хелперу')
+end
 local G=D(10)
 imgui.SetCursorPos(V2(PAD-G,bodyY-G))
 imgui.BeginChild('##body',V2(CW-2*PAD+2*G,H-bodyY-PAD+2*G),false,
@@ -12573,7 +12665,7 @@ Dim('Ошибка во вкладке: '..tabErr[tab],cwid)
 Dim('Исправь код и перезагрузи скрипт (Ctrl+R).',cwid)
 else
 local snap=snapshot()
-local ok,err=pcall(tabFns[tab],cwid)
+local ok,err=pcall(words and HH.searchBody or tabFns[tab],cwid,words)
 if not ok then
 recover(snap)
 tabErr[tab]=tostring(err)
@@ -13122,6 +13214,7 @@ end
 imgui.Dummy(V2(1,1))
 imgui.EndChild()
 end
+function HH.UI.calm()return show and openT>=0.999 and contentFade>=1 and themeT>=1 end
 imgui.OnFrame(
 function()return show or openT>0.001 end,
 function()
@@ -13158,26 +13251,20 @@ end
 syncStars()
 if HH.animOn()and ini.main.particles then updateSpace(dt)end
 local sw,sh=getScreenResolution()
-WIN_W,WIN_H=math.min(D(900),sw-40),math.min(D(580),sh-40)
+WIN_W,WIN_H=math.min(D(1100),sw-40),math.min(D(720),sh-40)
 local R,W,H=D(ini.main.rounding),WIN_W,WIN_H
 HH.winterK=animate('winter',ini.main.winter and 1 or 0,5,ini.main.winter and 1 or 0)
 local bdl=imgui.GetBackgroundDrawList()
 bdl:AddRectFilled(V2(0,0),V2(sw,sh),u32(lerpColor(T.bg,{0,0,0},0.6),ini.main.dim*fade))
-if not basePos then
-if ini.main.px>=0 and ini.main.py>=0 then
-basePos={x=ini.main.px,y=ini.main.py}
-else
-basePos={x=math.floor((sw-W)/2),y=math.floor((sh-H)/2)}
+if not basePos then basePos={x=math.floor((sw-W)/2),y=math.floor((sh-H)/2)}end
+local m=D(10)
+local function keep(v,size,screen)return math.floor(clamp(v,math.min(m,(screen-size)/2),math.max(screen-size-m,(screen-size)/2)))end
+local io,d=imgui.GetIO(),HH.mainDrag
+if d then
+if imgui.IsMouseDown(0)then basePos.x,basePos.y=io.MousePos.x-d.x,io.MousePos.y-d.y else HH.mainDrag=nil end
 end
-end
-local bx=clamp(basePos.x,0,math.max(0,sw-W))
-local by=clamp(basePos.y,0,math.max(0,sh-H))
-if openT<0.999 or not HH.mainPlaced then
-HH.mainPlaced=true
-imgui.SetNextWindowPos(V2(bx,by+slide),imgui.Cond.Always)
-elseif bx~=basePos.x or by~=basePos.y then
-imgui.SetNextWindowPos(V2(bx,by),imgui.Cond.Always)
-end
+basePos.x,basePos.y=keep(basePos.x,W,sw),keep(basePos.y,H,sh)
+imgui.SetNextWindowPos(V2(basePos.x,basePos.y+slide),imgui.Cond.Always)
 imgui.SetNextWindowSize(V2(W,H),imgui.Cond.Always)
 imgui.PushStyleVarFloat(imgui.StyleVar.Alpha,fade)
 curAlpha=fade
@@ -13186,7 +13273,6 @@ imgui.PushStyleVarVec2(imgui.StyleVar.WindowPadding,V2(0,0))
 imgui.Begin('##hirotohelper',winOpen,WIN_FLAGS)
 pushFont(fonts.body)
 local wp=imgui.GetWindowPos()
-if openT>=0.999 then basePos={x=wp.x,y=wp.y}end
 local dl=imgui.GetWindowDrawList()
 local wa,wb=wp,V2(wp.x+W,wp.y+H)
 local pulse=0.75+0.25*math.sin(t*1.5)
@@ -13208,6 +13294,10 @@ drawSidebar(wp,W,H,t)
 local CW=W-SIDE_W
 drawContent(H,CW,dt)
 if not ini.main.welcomed then HH.drawWelcome(wp,W,H,R,dt,t)end
+if openT>=0.999 and not HH.mainDrag and imgui.IsMouseClicked(0)and imgui.IsWindowHovered(imgui.HoveredFlags.ChildWindows)
+and not imgui.IsAnyItemHovered()and not imgui.IsAnyItemActive()then
+HH.mainDrag={x=io.MousePos.x-basePos.x,y=io.MousePos.y-basePos.y}
+end
 popFont(fonts.body)
 imgui.End()
 imgui.PopStyleVar(3)
@@ -13303,22 +13393,21 @@ function sampev.onInitGame(playerId,hostName,settings,vehicleModels,unknown)
 return HH.safe(HH.onInitGame,playerId,hostName,settings,vehicleModels,unknown)
 end
 function sampev.onSendClientJoin(version,mod,nickname,response,authKey,clientVer,unk)
-if clientVer=='Arizona PC'then HH.isLauncher=true end
 HH.joinNick=nickname
 end
 HH.FB_URL='https://hh-helper-bd59a-default-rtdb.europe-west1.firebasedatabase.app'
 HH.FB_KEY='AIzaSyAX1lf71idxbQpLt8wC7jeanEJ7fWpZU2A'
 function HH.initNetFiles()
-local dir=getWorkingDirectory()..'\\config\\'
+local dir=HH.DIR
 HH.NET_F={
-auth=dir..'HirotoHelper_net_auth.json',
-put=dir..'HirotoHelper_net_put.json',
-usr=dir..'HirotoHelper_net_users.json',
-all=dir..'HirotoHelper_net_all.json',
-old=dir..'HirotoHelper_net_old.json',
-del=dir..'HirotoHelper_net_del.json',
-rt=dir..'HirotoHelper_net_rt.dat',
-cfg=dir..'HirotoHelper_net_c',
+auth=dir..'net_auth.json',
+put=dir..'net_put.json',
+usr=dir..'net_users.json',
+all=dir..'net_all.json',
+old=dir..'net_old.json',
+del=dir..'net_del.json',
+rt=dir..'net.dat',
+cfg=dir..'net_c',
 }
 for i=0,15 do os.remove(HH.NET_F.cfg..i..'.cfg')end
 end
@@ -13953,7 +14042,7 @@ function HH.SK.setup()
 local SK,ffi,memory=HH.SK,HH.ffi,HH.memory
 local C=SK.cfg
 local floor,abs,max,min,sqrt,cos,sin=math.floor,math.abs,math.max,math.min,math.sqrt,math.cos,math.sin
-local band,shl=bit.band,bit.lshift
+local band=bit.band
 pcall(ffi.cdef,'int __stdcall ReadProcessMemory(void*, const void*, void*, unsigned long, unsigned long*);')
 local MODELS,EXT_OFFSET=0xA9B0C8,0xB4E9E0
 local me,one=ffi.cast('void*',-1),ffi.new('uint32_t[1]')
@@ -14061,7 +14150,7 @@ for s in OWN:gmatch('[^|]+')do
 local full,bones=sound(s)
 local w={}
 for t in s:gsub('%b[]',''):gsub('%b()',''):gmatch('[^%s%-#№]+')do
-local a,b=sound(t)
+local _,b=sound(t)
 if#b>=4 then w[#w+1]=b end
 end
 ru[#ru+1]={name=s,full=full,bones=bones,words=w,num=s:match('%d+')}
@@ -14136,9 +14225,11 @@ end
 end
 return MODELS
 end
-local function info(id)return array and u32at(array+id*4)or 0 end
+local function info(id)
+array=array or findArray()
+return u32at(array+id*4)
+end
 local function scan()
-array=findArray()
 local ped=u32at(info(7))
 if not ptr(ped)then return end
 local names={}
@@ -14311,6 +14402,7 @@ local ax,ay,az=joint(43)
 local bx,by,bz=joint(44)
 if ax and bx and(bx-ax)*fx+(by-ay)*fy+(bz-az)*fz<-0.005 then fx,fy,fz=-fx,-fy,-fz end
 M.axes={sx,sy,sz,ux,uy,uz,fx,fy,fz}
+M.rig={at=at,mat=mat}
 G.arm={}
 for side=1,2 do
 local base,out=side==1 and 22 or 32,side==1 and-1 or 1
@@ -14326,7 +14418,31 @@ for t=base,base+4 do if at[t]then G.arm[at[t]]={R,jx,jy,jz}end end
 end
 end
 end
+M.rig.arm=G.arm
 return true
+end
+local TAG={3,5,32,22,34,24,41,51,43,53,52,42,33,23,31,21,4,8}
+local function bone(M,n)
+local i=M.rig and M.rig.at[TAG[n]or-1]
+if not i then return end
+M.bone=M.bone or{}
+if M.bone[n]then return M.bone[n]end
+local m,o,S,arm=M.rig.mat,i*16,M.axes,M.rig.arm[i]
+local out={}
+local px,py,pz=inv(m,o)
+local R=arm and arm[1]
+if R then
+local x,y,z=px-arm[2],py-arm[3],pz-arm[4]
+px,py,pz=R[1]*x+R[2]*y+R[3]*z+arm[2],R[4]*x+R[5]*y+R[6]*z+arm[3],R[7]*x+R[8]*y+R[9]*z+arm[4]
+end
+for r=0,2 do
+local x,y,z=m[o+r],m[o+4+r],m[o+8+r]
+if R then x,y,z=R[1]*x+R[2]*y+R[3]*z,R[4]*x+R[5]*y+R[6]*z,R[7]*x+R[8]*y+R[9]*z end
+for q=0,2 do out[r*3+q+1]=x*S[q*3+1]+y*S[q*3+2]+z*S[q*3+3]end
+end
+for q=0,2 do out[10+q]=px*S[q*3+1]+py*S[q*3+2]+pz*S[q*3+3]end
+M.bone[n]=out
+return out
 end
 local function wrap(M)
 local E,uv,tr,mt=0.004,M.uv,M.tr,M.mt
@@ -14665,6 +14781,7 @@ rt.tex,rt.surf=nil,nil
 alive[rt]=nil
 end
 function GPU.release()
+HH.UI.force=true
 for rt in pairs(alive)do killRt(rt)end
 pool={}
 unref(GPU.depth);GPU.depth,GPU.dw,GPU.dh=nil,nil,nil
@@ -14672,6 +14789,7 @@ end
 pcall(addEventHandler,'onD3DDeviceLost',function()GPU.release()end)
 local function giveBack(rt)
 if not rt or not rt.tex then return end
+HH.UI.force=true
 if#pool<12 then pool[#pool+1]=rt else killRt(rt)end
 end
 local function newRt(d,w,h)
@@ -14699,6 +14817,7 @@ end
 error('CreateDepthStencilSurface')
 end
 local vbuf,vint,vcap
+local function sharedBuf(a,b)vbuf,vint=a,b end
 local function group(M)
 local cnt,at,parts={},{},{}
 for t=0,M.nt-1 do local m=M.mt[t];cnt[m]=(cnt[m]or 0)+1 end
@@ -14713,22 +14832,30 @@ at[m]=at[m]+1
 end
 M.ix,M.parts=ix,parts
 end
-local function project(M,yaw,top,size,W,H)
-if not vbuf or vcap<M.nv then
-vcap=max(M.nv,8192)
-vbuf=ffi.new('float[?]',vcap*7)
-vint=ffi.cast('uint32_t*',vbuf)
-end
-local cy,sy,k,p,n,uv=cos(yaw),sin(yaw),H/size,M.p,M.n,M.uv
+local function deepOf(M)
 if not M.deep then
-local r=0
+local r,p=0,M.p
 for i=0,M.nv-1 do
 local x,z=p[i*3]-M.cx,p[i*3+2]-M.cz
 r=max(r,x*x+z*z)
 end
 M.deep=sqrt(r)+0.01
 end
-local kz,hw=0.49/M.deep,W/2-0.5
+return M.deep
+end
+local function project(M,yaw,top,size,W,H,more)
+local vbuf,vint=vbuf,vint
+if more then
+if not M.vb then M.vb=ffi.new('float[?]',M.nv*7);M.vi=ffi.cast('uint32_t*',M.vb)end
+vbuf,vint=M.vb,M.vi
+elseif not vbuf or vcap<M.nv then
+vcap=max(M.nv,8192)
+vbuf=ffi.new('float[?]',vcap*7)
+vint=ffi.cast('uint32_t*',vbuf)
+sharedBuf(vbuf,vint)
+end
+local cy,sy,k,p,n,uv=cos(yaw),sin(yaw),H/size,M.p,M.n,M.uv
+local kz,hw=0.49/(more or deepOf(M)),W/2-0.5
 for i=0,M.nv-1 do
 local o,q=i*3,i*7
 local x,z=p[o]-M.cx,p[o+2]-M.cz
@@ -14739,12 +14866,13 @@ vbuf[q+2],vbuf[q+3]=0.5-(z*cy-x*sy)*kz,1
 vint[q+4]=0xFF000000+floor(min(255,140+max(0,l)*125))*0x10101
 vbuf[q+5],vbuf[q+6]=uv[i*2],uv[i*2+1]
 end
+return vbuf
 end
 local RS={{7,1},{14,1},{23,4},{8,3},{9,2},{22,1},{28,0},{52,0},{136,1},{137,0},{168,15},{171,1},
 {174,0},{194,0},{195,0},{19,5},{20,6},{206,1},{207,2},{208,6},{209,1},{152,0},{128,0},{175,0}}
 local TS={{0,1,4},{0,3,0},{0,4,4},{0,6,0},{0,11,0},{0,24,0},{0,28,1},{1,1,1},{1,4,1}}
 local SS={{5,2},{6,2},{7,2},{8,0},{9,0},{11,0}}
-local function paintAll(d,M,rt)
+local function paintAll(d,list)
 local rs,ss=com(d,57,', uint32_t, uint32_t'),com(d,69,', uint32_t, uint32_t, uint32_t')
 local ts,st=com(d,67,', uint32_t, uint32_t, uint32_t'),com(d,65,', uint32_t, uint32_t')
 local prim=com(d,84,', uint32_t, uint32_t, uint32_t, uint32_t, const void*, uint32_t, const void*, uint32_t')
@@ -14762,30 +14890,44 @@ rs(d,25,7)
 rs(d,27,pass-1)
 rs(d,14,2-pass)
 rs(d,23,pass==1 and 4 or 2)
-for _,r in ipairs(M.parts)do
-local tex,e,c=M.tex[r.m],M.edge[r.m],M.col[r.m]
+for _,l in ipairs(list)do local M,vbuf=l[1],l[2]for _,r in ipairs(M.parts)do
+local tex,e,c,t=M.tex[r.m],M.edge[r.m],M.col[r.m],M.tint and M.tint[r.m]
 if tex or pass==1 then
 st(d,0,tex or 0)
 ts(d,0,2,tex and 2 or 3);ts(d,0,5,tex and 2 or 3)
-if not tex then rs(d,60,0xFF000000+(c and c[1]*65536+c[2]*256+c[3]or 0xFFFFFF))end
+if not tex then
+local a,b,g=c and c[1]or 255,c and c[2]or 255,c and c[3]or 255
+if t then a,b,g=floor(a*t[1]/255),floor(b*t[2]/255),floor(g*t[3]/255)end
+rs(d,60,0xFF000000+a*65536+b*256+g)
+elseif t then rs(d,60,0xFF000000+t[1]*65536+t[2]*256+t[3])end
+if tex and t then for _,q in ipairs({{1,4},{2,1},{3,3},{4,2},{5,1}})do ts(d,1,q[1],q[2])end
+else ts(d,1,1,1);ts(d,1,4,1)end
 ss(d,0,1,e and min(3,e[1])or 1);ss(d,0,2,e and min(3,e[2])or 1)
 for at=0,r.n-1,20000 do
 prim(d,4,0,M.nv,min(20000,r.n-at),M.ix+(r.at+at)*3,101,vbuf,28)
 end
 end
-end
+end end
 end
 st(d,0,0)
 end
 local view=ffi.new('uint32_t[6]')
-local function render(M,yaw,top,size,w,h,rt)
+local function render(M,yaw,top,size,w,h,rt,with)
 local d=u32at(0xC97C28)
 if not ptr(d)or tonumber(com(d,3,'')(d))~=0 then return rt end
 if rt and(not rt.tex or rt.w~=w or rt.h~=h)then giveBack(rt);rt=nil end
 rt=rt or newRt(d,w,h)
 needDepth(d,w,h)
 if not M.parts then group(M)end
-project(M,yaw,top,size,w,h)
+local list={}
+if with then
+local deep=deepOf(M)
+for _,I in ipairs(with)do deep=max(deep,I.deep)end
+list[1]={M,project(M,yaw,top,size,w,h,deep)}
+for _,I in ipairs(with)do
+list[#list+1]={I,project(I,yaw,top,size,w,h,deep)}
+end
+else list[1]={M,project(M,yaw,top,size,w,h)}end
 out1[0]=0
 local block=made(com(d,59,', uint32_t, uint32_t*')(d,1,out1),'CreateStateBlock')
 out1[0]=0
@@ -14800,7 +14942,7 @@ local began=tonumber(com(d,41,'')(d))==0
 local ok,err=pcall(function()
 if tonumber(setT(d,0,rt.surf))~=0 then error('SetRenderTarget')end
 setD(d,GPU.depth)
-paintAll(d,M,rt)
+paintAll(d,list)
 end)
 if oldT~=0 then setT(d,0,oldT)end
 setD(d,oldD)
@@ -14815,10 +14957,10 @@ if not ok then error(err,0)end
 rt.done=true
 return rt
 end
-local function shot(M,yaw,top,size,w,h,rt)
+local function shot(M,yaw,top,size,w,h,rt,with)
 if GPU.off then return nil end
 w,h=min(2048,math.ceil(w)),min(2048,math.ceil(h))
-local ok,r=pcall(render,M,yaw,top,size,w,h,rt)
+local ok,r=pcall(render,M,yaw,top,size,w,h,rt,with)
 if ok then return r end
 GPU.fails=GPU.fails+1
 if GPU.fails==1 then print('[HirotoHelper] скины, видеокарта: '..tostring(r))end
@@ -14829,48 +14971,51 @@ local function picture(dl,rt,x,y,h,alpha)
 local w=h*rt.w/rt.h
 dl:AddImage(ffi.cast('void*',rt.tex),V2(x-w/2,y),V2(x+w/2,y+h),V2(0,0),V2(1,1),0xFFFFFF+alpha*16777216)
 end
+local function modelPool(o)
 local P={}
-SK.loaded=P
-function SK.want(id)
-local m=P[id]
-if not m then
-m={id=id}
-if id==0 then m.bad='собирается из одежды'end
-P[id]=m
-end
-m.seen=os.clock()
-return m
-end
 local function free(id,m)
 if m.M then SK.drop(m.M)end
 giveBack(m.rt);m.rt=nil
-if m.asked then pcall(markModelAsNoLongerNeeded,id)end
+if m.asked then pcall(o.done,id)end
 P[id]=nil
 end
-local function loader()
+local function load()
 local now,busy,next_=os.clock(),0,nil
 for id,m in pairs(P)do
 if now-m.seen>(m.asked and 2 or 0.3)then free(id,m)
 elseif m.asked and not m.M and not m.bad then
-if hasModelLoaded(id)then
-local ok,M,err=pcall(build,id)
+if o.loaded(id)then
+local ok,M,err=pcall(o.build,id)
 if ok and M then
 m.M,m.born=M,now
 else
 m.bad=tostring(ok and err or M)
-print('[HirotoHelper] скин '..id..': '..m.bad)
+print('[HirotoHelper] '..o.what..' '..id..': '..m.bad)
 end
 return
 elseif now-m.asked>8 then m.bad='не загрузилась'else busy=busy+1 end
 elseif not m.asked and not m.bad and(not next_ or m.seen>next_.seen or m.seen==next_.seen and id<next_.id)then next_=m end
 end
-if next_ and busy<3 then next_.asked=now;requestModel(next_.id)end
+if next_ and busy<3 then next_.asked=now;o.ask(next_.id)end
 end
-local U
-local function freeAll()
+return{list=P,want=function(id)
+local m=P[id]
+if not m then m={id=id};P[id]=m end
+m.seen=os.clock()
+return m
+end,tick=function(open)
+if open then load()elseif next(P)then
 for id,m in pairs(P)do free(id,m)end
-U.rt=nil
 GPU.release()
+end
+end}
+end
+local P=modelPool({build=build,ask=requestModel,loaded=hasModelLoaded,done=markModelAsNoLongerNeeded,what='скин'})
+SK.loaded=P.list
+function SK.want(id)
+local m=P.want(id)
+if id==0 then m.bad='собирается из одежды'end
+return m
 end
 local A={}
 SK.state=A
@@ -14993,7 +15138,7 @@ function SK.tick(open)
 if not SK.ready and not SK.err and(open or C.skin>=0)then
 job=job or coroutine.create(scan)
 local clock=HH.hpc or os.clock
-local till=clock()+0.002
+local till=clock()+0.001
 while clock()<till do
 local ok,err=coroutine.resume(job)
 if not ok then SK.err=tostring(err);print('[HirotoHelper] список скинов: '..SK.err);break end
@@ -15003,11 +15148,11 @@ break
 end
 end
 end
-if open then loader()elseif next(P)then freeAll()end
+P.tick(open)
 wardrobe()
 end
 function SK.off()
-freeAll()
+P.tick(false)
 if A.worn and A.base and doesCharExist(PLAYER_PED)and getCharModel(PLAYER_PED)==A.worn then apply(A.base,A.base)end
 restore()
 unask()
@@ -15024,10 +15169,10 @@ C.fav=table.concat(o,' ')
 SK.rev=(SK.rev or 0)+1
 SK.save()
 end
-local TABS={'Все','Мужские','Женские','Arizona','Избранные'}
-U={tab=1,q='',yaw=-0.38,sel=nil}
+local U={tab=1,q='',sel=nil}
 SK.ui=U
-local function filter()
+function SK.isFav(id)return fav[id]==true end
+function SK.rows()
 local key=U.tab..'|'..U.q..'|'..(SK.rev or 0)
 if U.key==key then return U.rows end
 local words,out={},{}
@@ -15042,13 +15187,13 @@ if n then table.sort(out,function(a,b)if(a.id==n)~=(b.id==n)then return a.id==n 
 U.key,U.rows,U.top=key,out,true
 return out
 end
-local function shine(dl,a,b,h,r,k)
-local c1,c2,n1,n2=u32(T.accent,k),u32(T.accent2,k),u32(T.accent,0),u32(T.accent2,0)
+local function shine(dl,a,b,h,r,k,col)
+local q1,q2=col or T.accent,col or T.accent2
+local c1,c2,n1,n2=u32(q1,k),u32(q2,k),u32(q1,0),u32(q2,0)
 dl:AddRectFilledMultiColor(V2(a.x+r,a.y),V2(b.x-r,a.y+h),c1,c2,n2,n1)
 dl:AddRectFilledMultiColor(V2(a.x,a.y),V2(a.x+r,a.y+h),n1,c1,n1,n1)
 dl:AddRectFilledMultiColor(V2(b.x-r,a.y),V2(b.x,a.y+h),c2,n2,n2,n2)
 end
-SK.shine=shine
 local function star(dl,x,y,r,col,full)
 local px,py={},{}
 for i=0,9 do
@@ -15072,225 +15217,2452 @@ if imgui.CalcTextSize(s).x<=w then return s end
 while#s>0 and imgui.CalcTextSize(s..'...').x>w do s=s:gsub('[%z\1-\127\194-\244][\128-\191]*$','')end
 return s..'...'
 end
-local FLAGS=imgui.WindowFlags.NoInputs+imgui.WindowFlags.NoScrollbar+imgui.WindowFlags.NoScrollWithMouse+imgui.WindowFlags.NoSavedSettings
-local function tile(it,x,y,w,h)
-imgui.SetCursorScreenPos(V2(x,y))
-local click=imgui.InvisibleButton('##sk'..it.id,V2(w,h))
-local hov,io=imgui.IsItemHovered(),imgui.GetIO()
-local worn,sel=it.id==C.skin or C.skin<0 and it.id==A.base,U.sel==it.id
-local sr=D(13)
-local sx,sy=x+w-D(17),y+D(17)
-local onStar=hov and abs(io.MousePos.x-sx)<sr and abs(io.MousePos.y-sy)<sr
-if click then
-if onStar then SK.favToggle(it.id)
+SK.lib={ptr=ptr,peek=peek,u32at=u32at,lower=lower,info=info,norm=norm,readGeometry=readGeometry,wrap=wrap,drop=SK.drop,bone=bone,
+group=group,shot=shot,picture=picture,giveBack=giveBack,bake=bake,draw=draw,pool=modelPool,shine=shine,star=star,wheel=wheel,fit=fit}
+end
+HH.SK.cfg=HH.sect('skins',{skin=-1,fav=''})
+HH.clamp(ini.skins,'skin',-1,65535)
+ini.skins.skin=math.floor(ini.skins.skin)
+function HH.SK.say(s)HH.toast('Скинченджер',s,'warn',6)end
+function HH.SK.save()dirty=true end
+function HH.loaded(want)
+local ok,list=pcall(function()return script.list()end)
+if ok and type(list)=='table'then
+for _,o in ipairs(list)do
+local okn,name,dead=pcall(function()return o.name,o.dead end)
+if okn and not dead and name==want then return true end
+end
+end
+return false
+end
+function HH.SK.rival()
+local SK=HH.SK
+if os.clock()<(SK.rivalAt or 0)then return SK.rivalOn end
+SK.rivalAt,SK.rivalOn=os.clock()+2,HH.loaded('SkinChanger')
+return SK.rivalOn
+end
+HH.SK.setup()
+HH.AC={}
+function HH.AC.setup()
+local AC,ffi,L=HH.AC,HH.ffi,HH.SK.lib
+local floor,abs,max,min,sqrt,cos,sin=math.floor,math.abs,math.max,math.min,math.sqrt,math.cos,math.sin
+local ptr,u32at,lower,info=L.ptr,L.u32at,L.lower,L.info
+local NEW,TW=1000000,5000000
+AC.NEW=NEW
+local VB=10000000
+local function real(key)return key%VB>=TW and key-TW or key end
+local function base(key)return real(key)%VB end
+local function raw(key)key=base(key);return key>=NEW and key-NEW or key end
+local C=HH.sect('acs',{hide=false,auto=true,exact=true,sort=1,cat=0,slots=10,cap=16,try=-1,worn='',fav='',sets='',pos='',color=''})
+local cfg={worn={},fav={},sets={},pos={},color={}}
+AC.ini,AC.cfg=C,cfg
+local function ids(s)
+local o={}
+for n in tostring(s):gmatch('%d+')do o[#o+1]=tonumber(n)end
+return o
+end
+local function nums(s)
+local o={}
+for n in tostring(s):gmatch('%S+')do o[#o+1]=tonumber(n)end
+return o
+end
+function AC.setName(s)return(s:gsub('[%c:;=|]',' '):match('^%s*(.-)%s*$'))end
+local function unpackCfg()
+cfg.worn=ids(C.worn)
+for _,id in ipairs(ids(C.fav))do cfg.fav[id]=true end
+for name,l in C.sets:gmatch('([^:;]+):([%d ]+)')do cfg.sets[#cfg.sets+1]={name=name,ids=ids(l)}end
+for one in C.pos:gmatch('[^;]+')do
+local t=nums(one)
+if#t==13 then cfg.pos[table.remove(t,1)]=t end
+end
+for one in C.color:gmatch('[^;]+')do
+local t=nums(one)
+if#t==3 then cfg.color[t[1]]={t[2],t[3]}end
+end
+end
+function AC.pack()
+if not AC.changed then return end
+AC.changed=nil
+local fav,sets,pos,keys={},{},{},{}
+for id in pairs(cfg.fav)do fav[#fav+1]=id end
+table.sort(fav)
+for _,s in ipairs(cfg.sets)do sets[#sets+1]=s.name..':'..table.concat(s.ids,' ')end
+for id in pairs(cfg.pos)do keys[#keys+1]=id end
+table.sort(keys)
+for _,id in ipairs(keys)do pos[#pos+1]=string.format('%d %d %.3f %.3f %.3f %.1f %.1f %.1f %.3f %.3f %.3f %.0f %.0f',id,unpack(cfg.pos[id],1,12))end
+local col={}
+for id,c in pairs(cfg.color)do col[#col+1]=string.format('%d %d %d',id,c[1],c[2])end
+table.sort(col)
+C.color=table.concat(col,';')
+C.worn,C.fav,C.sets,C.pos=table.concat(cfg.worn,' '),table.concat(fav,' '),table.concat(sets,';'),table.concat(pos,';')
+end
+function AC.touch()AC.changed,dirty=true,true end
+unpackCfg()
+do
+local old=getWorkingDirectory()..'\\config\\VisualAccessories'
+local text=readFile(old..'.txt')
+if text and#cfg.worn==0 and#cfg.sets==0 and not next(cfg.fav)then
+local ver=tonumber(text:match('ver=(%d+)'))or 0
+for k,v in text:gmatch('(%a+)=([^\r\n]*)')do
+if k=='worn'then cfg.worn=ids(v)
+elseif k=='fav'then for _,id in ipairs(ids(v))do cfg.fav[id]=true end
+elseif k=='hide'or k=='auto'then C[k]=v=='1'
+elseif k=='set'then
+local n,l=v:match('^(.-)\t(.*)$')
+if n then cfg.sets[#cfg.sets+1]={name=AC.setName(n),ids=ids(l)}end
+elseif k=='pos'and ver>=7 then
+local t=nums(v)
+if#t==13 then cfg.pos[table.remove(t,1)]=t end
+end
+end
+AC.touch()
+end
+if text then for _,n in ipairs({'.txt','_catalog.txt','_places.txt','_places2.txt','_places3.txt','_report.txt','_base.txt','_models.bin','_download.json'})do os.remove(old..n)end end
+end
+local api
+local function launcher()
+if api~=nil then return api end
+api=false
+pcall(ffi.cdef,'bool is_simple_model_exists(int modelId); bool request_simple_model_load(int modelId); void* get_simple_model(int modelId);')
+local ok,lib=pcall(ffi.load,'vorbisFile.dll')
+if not ok then return api end
+local t={}
+for k,name in pairs({has='is_simple_model_exists',ask='request_simple_model_load',get='get_simple_model'})do
+local okf,f=pcall(function()return lib[name]end)
+if okf and f then t[k]=f end
+end
+if t.has and t.ask and t.get then api=t;AC.lib=lib end
+return api
+end
+local function isNew(id)
+local a=launcher()
+return a and id>=0 and id<NEW and a.has(id)==true
+end
+local function desc(key)
+key=base(key)
+if key<NEW then return info(key)end
+local a=launcher()
+return a and isNew(key-NEW)and tonumber(ffi.cast('uintptr_t',a.get(key-NEW)))or 0
+end
+local function ask(key)key=base(key);if key<NEW then requestModel(key)elseif launcher()then api.ask(key-NEW)end end
+local function loaded(key)
+key=base(key)
+if key<NEW then return hasModelLoaded(key)end
+local p=desc(key)
+return ptr(p)and ptr(u32at(p+0x1C))
+end
+local function done(key)key=base(key);if key<NEW then markModelAsNoLongerNeeded(key)end end
+local TAB={hat=2,helmet=2,hair=2,phones=2,horns=2,band=2,halo=2,glasses=3,mask=3,back=4,vest=5,scarf=5,badge=5,pet=5,
+neck=5,waist=5,hip=5,pad=5,foot=5,watch=6,arm=6,glove=6,bag=6,hand=6}
+local RUS={{'нимб','halo'},{'на плечо','pet'},{'наплеч','pad'},{'на спин','back'},{'на груд','badge'},{'на пояс','hip'},{'наушник','phones'},{'очки','glasses'},{'монокл','glasses'},
+{'маск','mask'},{'бород','mask'},{'усы','mask'},{'шлем','helmet'},{'каск','helmet'},{'шляп','hat'},{'шапк','hat'},{'кепк','hat'},{'корон','hat'},{'берет','hat'},{'панам','hat'},
+{'цилиндр','hat'},{'голова','helmet'},{'рога','horns'},{'уши','horns'},{'рюкзак','back'},{'крыл','back'},{'плащ','back'},{'часы','watch'},{'наруч','arm'},{'перчат','glove'},
+{'шарф','scarf'},{'чокер','neck'},{'чекер','neck'},{'цепь','neck'},{'ожерел','neck'},{'кулон','neck'},{'медал','badge'},{'бронеж','vest'},{'жилет','vest'},{'пояс','waist'},{'ремень','waist'},
+{'юбк','waist'},{'чемодан','bag'},{'сумк','bag'},{'клатч','bag'},{'кейс','bag'},{'портфел','bag'},{'ботин','foot'},{'сапог','foot'},{'обувь','foot'},{'туфл','foot'},{'берцы','foot'},{'кроссов','foot'},{'бандан','mask'}}
+local SLOT={[0]='hat',[1]='mask',[2]='glove',[3]='badge',[4]='pet',[5]='back',[6]='foot',[7]='foot',[8]='hand',[9]='vest',[10]='bag'}
+local CAT,RAW,SHIFT=HH.DIR..'acs_catalog.txt',HH.DIR..'acs_download.json',25000
+local function loadCat()
+local data,cur={},nil
+for line in(readFile(CAT)or''):gmatch('[^\n]+')do
+local k=line:match('^== (%w+)$')
+if k then cur={};data[k]=cur elseif cur then cur[#cur+1]=line end
+end
+return data
+end
+local function writeFile(p,s)
+local f=io.open(p..'.new','wb')
+if not f then return end
+local ok=f:write(s)
+f:close()
+if ok then os.remove(p);os.rename(p..'.new',p)end
+end
+local function unescape(v)
+v=v:gsub('\\u(%x%x%x%x)',function(h)
+local c=tonumber(h,16)
+if c<128 then return string.char(c)end
+if c>=0xD800 and c<0xE000 then return''end
+if c<2048 then return string.char(192+floor(c/64),128+c%64)end
+return string.char(224+floor(c/4096),128+floor(c/64)%64,128+c%64)
+end):gsub('\\(.)','%1'):gsub('<[^>]*>',''):gsub('{%x%x%x%x%x%x}',''):gsub('&quot;','"'):gsub('&amp;','&'):gsub('%c',' ')
+return v:match('^%s*(.-)%s*$')
+end
+local QUALITY={}
+for w in('Хлам Обычн Необычн Редк Эпическ Легендарн'):gmatch('%S+')do
+for e in(w=='Хлам'and'-'or'ый ий ая ое ые ие'):gmatch('%S+')do QUALITY[#QUALITY+1]='%s*%('..w..(e=='-'and''or e)..'%)'end
+end
+local function plain(v)
+if not v:find('(',1,true)then return v end
+for _,q in ipairs(QUALITY)do v=v:gsub(q,'')end
+return v
+end
+local function convert()
+local text,o,n=readFile(RAW)or'',{},0
+local at=text:find('"id":',1,true)
+while at do
+local nxt=text:find('"id":',at+5,true)
+local e=text:sub(at,(nxt or#text+1)-1)
+local name,model,how,slot=e:match('"item_name":"(.-)","'),tonumber(e:match('"model_id":"?(%-?%d+)')),e:match('"is_custom":"([%u_]+)"'),tonumber(e:match('"slot_id":"?(%-?%d+)'))
+if name and model and slot and slot>=0 and model>0 and how~='CUSTOM_SKIN'and how~='CUSTOM_VEHICLE'then
+o[#o+1]=string.format('%d\t%s\t%d\t%d\t%s',model,tostring(how):sub(8,8),slot,tonumber(e:match('^"id":"?(%d+)'))or 0,unescape(name))
+end
+at,n=nxt,n+1
+if n%40==0 then coroutine.yield()end
+end
+return o
+end
+local function convertPlaces()
+local ok,data=pcall(decodeJson,readFile(RAW)or'')
+local o={}
+if not ok or type(data)~='table'then return o end
+for n,x in ipairs(data)do
+local a,b,c=x.position,x.rotation,x.scale
+if type(a)=='table'and type(b)=='table'and type(c)=='table'and tonumber(x.model)and tonumber(x.bone)and tonumber(c[3])and tonumber(b[3])and tonumber(a[3])then
+local new=false
+for _,t in pairs(type(x.tags)=='table'and x.tags or{})do new=new or t=='arizona'or t=='arizona-launcher'end
+o[#o+1]=string.format('%d %d %d %.4f %.4f %.4f %.2f %.2f %.2f %.5f %.5f %.5f\t%s',x.model,new and 1 or 0,x.bone,a[1],a[2],a[3],b[1],b[2],b[3],c[1],c[2],c[3],(tostring(x.name):gsub('%c',' ')))
+end
+if n%100==0 then coroutine.yield()end
+end
+return o
+end
+local GH='https://raw.githubusercontent.com/'
+local JOBS={{'names','https://items.shinoa.tech/items.php',convert},{'p1',GH..'vAcs-reborn/info/refs/heads/main/items.json',convertPlaces},
+{'p2',GH..'chaposcripts/vACS/main/v5/latest_items.json',convertPlaces},{'p3',GH..'chaposcripts/vACS/main/v3_list.json',convertPlaces}}
+AC.BUILT=[[
+6822 1 -0.064 -0.196 0.115 0.0 30.0 0.0 1.00
+12750 6 0.000 0.000 0.000 0.0 0.0 0.0 1.00
+12751 1 -0.287 -0.147 0.101 0.0 30.0 0.0 1.00
+12752 1 -0.067 -0.179 -0.014 0.0 30.0 0.0 1.00
+12753 6 0.000 0.000 0.000 0.0 0.0 0.0 1.00
+12770 1 0.175 -0.284 -0.027 0.0 0.0 0.0 0.35
+12775 1 0.169 0.072 0.002 0.0 90.0 0.0 1.00
+12797 2 0.358 -0.132 0.302 0.0 90.0 0.0 0.04
+14015 1 0.095 -0.141 0.033 0.0 30.0 0.0 1.00
+14090 1 -0.001 -0.431 -0.083 -180.0 90.0 0.0 0.25
+14105 1 0.120 -0.126 -0.010 -180.0 0.0 0.0 1.00
+14947 1 0.085 -0.226 0.001 90.0 0.0 -105.0 1.00
+14948 1 0.085 -0.226 0.001 90.0 0.0 -105.0 1.00
+15294 6 0.000 0.000 0.000 0.0 0.0 0.0 1.00
+15647 1 0.555 -0.365 -0.291 0.0 -60.0 -180.0 1.00
+15648 6 0.000 0.000 0.000 0.0 0.0 0.0 1.00
+15649 6 0.000 0.000 0.000 0.0 0.0 0.0 1.00
+19773 2 0.007 0.124 0.001 0.0 0.0 0.0 0.50
+1000105 1 0.098 0.042 -0.010 0.0 90.0 0.0 1.00
+1000531 1 -0.222 0.013 0.200 0.0 0.0 25.0 1.00
+1000566 1 0.139 -0.414 -0.004 0.0 0.0 0.0 1.00
+1000691 1 0.113 0.046 -0.008 0.0 0.0 0.0 1.00
+1001050 1 0.100 -0.299 -0.010 -180.0 0.0 0.0 1.00
+1001069 1 0.481 0.010 0.320 0.0 0.0 0.0 1.00
+1002938 6 0.024 0.019 0.475 0.0 -90.0 0.0 1.00
+1002975 1 0.498 0.000 0.351 0.0 0.0 0.0 1.00
+1002998 1 0.080 -0.222 -0.010 -180.0 0.0 0.0 1.00
+1003205 1 0.032 -0.032 0.008 -180.0 70.0 90.0 1.00
+1003206 2 0.070 0.030 -0.000 0.0 0.0 0.0 1.00
+1003207 1 0.270 0.020 0.000 0.0 0.0 0.0 1.00
+1003208 1 0.070 0.040 -0.010 0.0 0.0 0.0 1.00
+1003209 2 0.094 0.077 -0.001 0.0 0.0 0.0 1.00
+1003210 1 0.100 -0.186 -0.010 -180.0 0.0 0.0 1.00
+1003212 2 0.020 0.060 0.000 0.0 0.0 0.0 1.00
+1003213 1 0.100 0.240 0.000 0.0 0.0 0.0 1.00
+1003215 10 -0.028 0.087 0.001 -180.0 0.2 176.4 1.00
+1003216 10 0.029 0.114 0.000 -180.0 0.2 176.4 1.00
+1003219 6 0.060 0.020 0.464 0.0 -90.0 0.0 1.00
+1003224 1 0.502 -0.005 -0.253 0.0 0.0 0.0 1.00
+1003225 2 0.260 0.000 0.000 0.0 0.0 0.0 1.00
+1003226 2 0.260 -0.007 0.003 0.0 0.0 0.0 1.00
+1003227 5 0.297 0.020 0.000 0.0 0.0 -180.0 1.00
+1003228 2 0.420 0.000 0.000 0.0 0.0 0.0 1.00
+1003229 1 0.120 -0.080 0.000 -180.0 0.0 0.0 1.00
+1003231 1 0.120 -0.287 -0.010 0.0 0.0 -90.0 1.00
+1003233 1 0.101 -0.129 -0.012 0.0 0.0 0.0 1.00
+1003234 1 0.500 0.000 0.350 0.0 0.0 0.0 1.00
+1003235 1 0.075 -0.299 -0.010 -180.0 0.0 0.0 1.00
+1003236 1 0.080 -0.239 -0.010 0.0 0.0 0.0 1.00
+1003284 2 0.050 0.084 0.003 0.0 0.0 0.0 1.00
+1003285 2 0.080 0.020 0.000 0.0 0.0 0.0 1.00
+1003288 6 0.060 0.020 0.179 0.0 -90.0 0.0 1.00
+1003291 1 -0.008 -0.158 -0.008 0.0 30.0 -180.0 1.00
+1003294 3 0.113 -0.005 0.021 -0.1 48.3 177.5 1.00
+1003297 9 -0.044 0.137 -0.001 -180.0 0.2 176.4 1.00
+1003300 17 -0.040 0.060 0.000 0.0 0.0 0.0 1.00
+1003303 13 0.130 0.000 0.000 -90.0 0.0 -180.0 1.00
+1003306 2 0.090 0.020 0.000 0.0 0.0 0.0 1.00
+1003310 1 -0.100 -0.126 -0.010 -180.0 0.0 0.0 1.00
+1003313 1 0.040 0.040 -0.010 0.0 0.0 0.0 1.00
+1003316 1 0.322 -0.021 -0.189 0.0 0.0 0.0 1.00
+1003319 14 0.120 0.000 0.000 0.0 0.0 -180.0 1.00
+1003322 9 -0.114 0.082 0.001 -180.0 0.2 176.4 1.00
+1003325 6 0.046 0.020 0.202 0.0 -90.0 0.0 1.00
+1003328 1 0.107 -0.242 -0.010 0.0 0.0 0.0 1.00
+1003331 5 0.261 0.020 0.000 0.0 0.0 -180.0 1.00
+1003334 2 0.280 0.030 0.000 0.0 0.0 0.0 1.00
+1003337 1 -0.220 0.036 0.069 0.0 0.0 0.0 1.00
+1003340 17 -0.040 0.077 0.000 0.0 0.0 0.0 1.00
+1003341 1 0.100 -0.196 -0.010 -180.0 0.0 0.0 1.00
+1003342 1 0.100 -0.248 -0.010 -180.0 0.0 0.0 1.00
+1003345 1 0.080 0.040 -0.010 0.0 0.0 0.0 1.00
+1003346 1 0.080 0.040 -0.010 0.0 0.0 0.0 1.00
+1003407 10 -0.080 0.093 0.000 -180.0 0.2 176.4 1.00
+1003408 1 0.110 -0.223 -0.010 0.0 0.0 0.0 1.00
+1003409 14 0.200 0.000 0.000 90.0 0.0 -180.0 1.00
+1003410 2 0.080 0.000 0.000 0.0 0.0 0.0 1.00
+1003411 6 0.060 0.020 0.235 0.0 -90.0 0.0 1.00
+1003412 1 0.050 -0.202 -0.010 0.0 0.0 0.0 1.00
+1003416 6 0.025 0.020 0.000 0.0 -90.0 0.0 1.00
+1003417 1 0.107 -0.293 -0.010 -180.0 0.0 0.0 1.00
+1003419 2 0.520 0.000 0.000 0.0 0.0 0.0 1.00
+1003422 2 0.280 -0.000 0.003 0.0 0.0 0.0 1.00
+1003481 1 0.550 -0.020 0.420 0.0 0.0 0.0 1.00
+1003484 1 0.200 0.170 0.070 0.0 0.0 0.0 1.00
+1003487 6 -0.000 0.006 0.008 0.0 -90.0 0.0 1.00
+1003490 13 0.220 0.000 0.000 -90.0 0.0 -180.0 1.00
+1003493 6 0.058 0.017 0.149 0.0 -90.0 0.0 1.00
+1003496 9 -0.096 0.118 -0.000 -180.0 0.2 176.4 1.00
+1003499 1 0.104 -0.119 -0.048 0.0 30.0 0.0 1.00
+1003502 9 -0.072 0.020 0.001 -180.0 0.2 176.4 1.00
+1003505 5 0.502 -0.042 0.000 0.0 0.0 -148.0 0.75
+1003508 2 0.230 -0.000 0.000 0.0 0.0 0.0 1.00
+1003513 17 -0.010 0.060 0.000 0.0 0.0 0.0 1.00
+1003516 1 0.278 0.020 -0.012 0.0 0.0 0.0 1.00
+1003519 1 0.120 0.040 -0.010 0.0 0.0 0.0 1.00
+1003522 2 0.150 0.020 -0.000 0.0 0.0 0.0 1.00
+1003528 1 -0.011 -0.241 -0.031 0.0 0.0 0.0 1.00
+1003531 5 0.134 0.020 0.000 0.0 0.0 -180.0 1.00
+1003534 6 0.284 0.010 0.014 0.0 0.0 -180.0 1.00
+1003540 1 0.120 -0.107 -0.010 0.0 0.0 0.0 1.00
+1003542 2 0.215 -0.001 0.012 0.0 0.0 0.0 1.00
+1003544 2 0.340 0.000 0.000 0.0 0.0 0.0 1.00
+1003623 17 -0.049 0.091 0.000 0.0 0.0 0.0 1.00
+1003624 2 0.080 0.020 0.000 0.0 0.0 0.0 1.00
+1003625 2 0.150 0.000 0.000 0.0 0.0 0.0 1.00
+1003626 1 0.100 -0.201 -0.010 0.0 0.0 0.0 1.00
+1003627 2 1.620 0.000 0.000 0.0 0.0 0.0 1.00
+1003630 9 -0.047 0.103 -0.002 -180.0 0.2 176.4 1.00
+1003633 1 0.160 0.145 -0.010 0.0 0.0 0.0 1.00
+1003636 4 0.067 0.001 -0.068 1.5 -12.2 178.1 1.00
+1003639 2 0.092 0.030 0.000 0.0 0.0 0.0 1.00
+1003642 1 -0.100 0.050 0.000 -180.0 0.0 0.0 1.00
+1003645 14 0.159 -0.017 0.089 -0.4 -48.0 176.9 1.00
+1003650 1 -0.270 -0.030 0.000 -180.0 0.0 0.0 1.00
+1003653 17 -0.058 0.043 0.000 0.0 0.0 0.0 1.00
+1003656 6 0.060 0.007 0.031 0.0 -90.0 0.0 1.00
+1003665 6 0.018 -0.008 0.192 0.0 -90.0 0.0 1.00
+1003668 6 0.059 0.020 0.152 0.0 -90.0 0.0 1.00
+1003671 1 0.100 -0.198 -0.010 0.0 0.0 0.0 1.00
+1003674 9 -0.065 0.093 0.001 -180.0 0.2 176.4 1.00
+1003677 2 0.150 0.010 0.000 0.0 0.0 0.0 1.00
+1003680 17 -0.048 0.091 -0.000 0.0 0.0 0.0 1.00
+1003682 17 -0.090 0.050 0.000 0.0 0.0 0.0 1.00
+1003683 5 0.412 0.020 0.000 -90.0 0.0 -180.0 1.00
+1003684 1 0.050 -0.318 -0.010 0.0 0.0 0.0 1.00
+1003685 1 0.000 -0.380 -0.010 0.0 0.0 0.0 1.00
+1003686 2 0.113 0.004 -0.000 0.0 0.0 0.0 1.00
+1003689 2 0.100 0.000 0.000 0.0 0.0 0.0 1.00
+1003691 1 0.050 -0.307 -0.010 0.0 0.0 0.0 1.00
+1003692 1 0.080 -0.299 -0.010 0.0 0.0 0.0 1.00
+1003703 1 0.120 0.420 0.000 0.0 0.0 0.0 1.00
+1003704 2 0.360 0.000 0.000 0.0 0.0 0.0 1.00
+1003705 2 0.310 0.000 0.000 0.0 0.0 0.0 1.00
+1003706 5 0.268 -0.061 -0.000 0.0 0.0 -180.0 1.00
+1003709 1 0.432 0.049 0.399 0.0 0.0 0.0 1.00
+1003710 1 0.500 0.000 0.350 0.0 0.0 0.0 1.00
+1003711 1 0.500 0.000 0.350 0.0 0.0 0.0 1.00
+1003712 1 0.500 0.000 0.350 0.0 0.0 0.0 1.00
+1003743 17 -0.031 0.132 0.000 0.0 0.0 0.0 1.00
+1003748 9 -0.049 0.104 0.001 -180.0 0.2 176.4 1.00
+1003751 2 0.242 -0.016 0.000 0.0 0.0 0.0 1.00
+1003754 1 -0.150 -0.200 0.000 0.0 0.0 0.0 1.00
+1003757 1 0.280 0.020 0.000 0.0 0.0 0.0 1.00
+1003760 14 0.130 0.000 0.000 0.0 0.0 -180.0 1.00
+1003764 1 -0.220 -0.080 0.000 0.0 0.0 0.0 1.00
+1003767 1 0.064 0.038 -0.016 0.0 0.0 0.0 1.00
+1003770 1 -0.170 0.020 -0.010 0.0 0.0 0.0 1.00
+1003773 1 0.050 0.050 0.000 0.0 0.0 -180.0 1.00
+1003776 1 0.080 0.040 0.000 0.0 0.0 0.0 1.00
+1003779 1 0.060 0.040 -0.010 0.0 0.0 -180.0 1.00
+1003782 2 0.110 0.020 0.000 0.0 0.0 0.0 1.00
+1003785 9 -0.025 0.122 -0.002 -180.0 0.2 176.4 1.00
+1003788 1 -0.100 -0.150 -0.010 -180.0 0.0 0.0 1.00
+1003791 6 0.000 0.000 0.000 0.0 0.0 0.0 1.00
+1003794 9 -0.023 0.126 -0.000 -180.0 0.2 176.4 1.00
+1003797 1 0.220 -0.224 -0.010 -180.0 0.0 -180.0 1.00
+1003800 4 0.034 0.005 -0.083 1.5 -12.2 178.1 1.00
+1003803 13 0.130 -0.000 0.065 0.0 0.0 -180.0 1.00
+1003806 6 0.053 0.020 0.147 0.0 -90.0 0.0 1.00
+1003809 1 -0.004 0.237 -0.001 0.0 0.0 0.0 1.00
+1003812 1 0.060 0.040 -0.010 0.0 0.0 -180.0 1.00
+1003815 2 0.094 0.028 0.000 0.0 0.0 0.0 1.00
+1003819 5 0.245 -0.004 -0.010 0.0 0.0 -180.0 1.00
+1003822 2 0.260 0.000 0.000 0.0 0.0 0.0 1.00
+1003823 6 0.060 0.021 0.305 0.0 -90.0 0.0 1.00
+1003826 2 0.280 0.000 -0.006 0.0 0.0 0.0 1.00
+1003829 2 0.204 0.000 -0.000 0.0 0.0 0.0 1.00
+1003832 1 -0.110 0.040 0.205 0.0 0.0 0.0 1.00
+1003833 5 0.070 0.007 0.000 0.0 0.0 0.0 1.00
+1003837 2 0.200 0.000 0.000 0.0 0.0 0.0 1.00
+1003838 2 0.200 0.000 0.000 0.0 0.0 0.0 1.00
+1003839 2 0.200 0.000 0.000 0.0 0.0 0.0 1.00
+1003842 1 -0.200 0.030 0.200 0.0 0.0 0.0 1.00
+1003955 2 0.050 0.110 0.000 0.0 0.0 0.0 1.00
+1003956 6 0.062 0.020 0.335 -90.0 0.0 -180.0 1.00
+1003957 17 -0.040 0.044 0.000 0.0 0.0 0.0 1.00
+1003958 4 -0.007 0.006 -0.066 1.5 -12.2 178.1 1.00
+1003959 3 -0.007 0.006 0.066 -1.6 12.3 178.3 1.00
+1003960 1 0.103 -0.244 -0.010 -180.0 0.0 0.0 1.00
+1003961 1 -0.143 0.030 -0.010 0.0 0.0 0.0 1.00
+1003962 1 0.089 0.026 -0.008 0.0 0.0 0.0 1.00
+1003963 9 -0.053 0.121 0.002 -180.0 0.2 176.4 1.00
+1003966 3 0.018 0.007 0.090 -1.6 12.3 178.3 1.00
+1003969 1 0.080 0.040 -0.010 0.0 0.0 0.0 1.00
+1003972 9 0.067 0.052 0.000 -180.0 0.2 176.4 1.00
+1003977 1 -0.200 0.020 0.220 0.0 0.0 0.0 1.00
+1003980 8 0.022 -0.006 0.138 -180.0 0.0 -90.0 1.00
+1003983 17 -0.175 0.084 0.000 0.0 0.0 0.0 1.00
+1003986 6 0.078 0.014 0.234 0.0 -90.0 0.0 1.00
+1003990 2 0.078 0.078 0.000 0.0 0.0 0.0 1.00
+1004021 2 0.260 0.000 0.000 0.0 0.0 0.0 1.00
+1004024 1 0.200 -0.100 0.000 0.0 0.0 0.0 1.00
+1004025 2 0.107 -0.000 0.000 0.0 0.0 0.0 1.00
+1004027 2 0.300 0.000 0.000 0.0 0.0 0.0 1.00
+1004194 1 0.345 -0.017 0.201 0.0 0.0 0.0 1.00
+1004195 1 0.019 -0.245 -0.010 0.0 0.0 0.0 1.00
+1004215 1 0.334 -0.014 0.218 0.0 0.0 0.0 1.00
+1004216 1 0.052 0.063 -0.010 0.0 0.0 0.0 1.00
+1004490 2 0.143 0.004 0.000 0.0 0.0 0.0 1.00
+1004493 14 0.157 -0.006 -0.006 0.0 0.0 -180.0 1.00
+1004498 1 0.212 0.020 0.000 0.0 0.0 0.0 1.00
+1004505 1 0.121 0.036 -0.010 0.0 0.0 0.0 1.00
+1004511 9 -0.033 0.064 0.029 -180.0 0.2 176.4 1.00
+1004514 2 0.280 0.000 0.000 0.0 0.0 0.0 1.00
+1004515 17 0.046 0.048 0.000 0.0 0.0 0.0 1.00
+1004516 1 0.318 0.049 0.001 0.0 0.0 0.0 1.00
+1004517 1 -0.288 0.013 -0.024 0.0 0.0 0.0 1.00
+1004522 2 0.135 0.008 -0.002 0.0 0.0 0.0 1.00
+1004525 14 0.120 0.000 -0.006 0.0 0.0 -180.0 1.00
+1004528 17 0.008 0.031 0.000 0.0 0.0 0.0 1.00
+1004531 3 0.013 0.006 0.023 -0.1 48.3 177.5 1.00
+1004534 1 0.110 -0.201 -0.010 0.0 0.0 0.0 1.00
+1004537 5 0.253 0.020 0.000 0.0 0.0 -180.0 1.00
+1004540 1 0.055 0.041 -0.010 0.0 0.0 0.0 1.00
+1004543 6 0.060 0.020 0.410 0.0 -90.0 0.0 1.00
+1004546 9 -0.056 0.125 -0.002 -180.0 0.2 176.4 1.00
+1004551 2 0.121 0.017 0.014 0.0 0.0 0.0 1.00
+1004554 14 0.120 0.000 -0.006 0.0 0.0 -180.0 1.00
+1004557 17 0.001 0.031 0.000 0.0 0.0 0.0 1.00
+1004560 3 0.013 0.006 0.023 -0.1 48.3 177.5 1.00
+1004563 1 0.110 -0.202 -0.010 0.0 0.0 0.0 1.00
+1004566 5 0.253 0.020 0.000 0.0 0.0 -180.0 1.00
+1004569 1 0.055 0.041 -0.010 0.0 0.0 0.0 1.00
+1004572 6 0.060 0.020 0.410 0.0 -90.0 0.0 1.00
+1004575 9 -0.056 0.125 -0.002 -180.0 0.2 176.4 1.00
+1004577 2 0.270 0.000 0.000 0.0 0.0 0.0 1.00
+1004579 2 0.270 0.000 0.000 0.0 0.0 0.0 1.00
+1004580 1 0.080 -0.253 -0.010 -180.0 0.0 0.0 1.00
+1004581 1 0.080 -0.253 -0.010 -180.0 0.0 0.0 1.00
+1004582 1 0.080 -0.253 -0.010 -180.0 0.0 0.0 1.00
+1004583 1 0.080 -0.253 -0.010 -180.0 0.0 0.0 1.00
+1004584 1 0.080 -0.253 -0.010 -180.0 0.0 0.0 1.00
+1004592 1 0.107 -0.154 -0.037 -180.0 -25.0 0.0 1.00
+1004593 1 0.107 -0.154 -0.037 -180.0 -25.0 0.0 1.00
+1004594 1 0.107 -0.154 -0.037 -180.0 -25.0 0.0 1.00
+1004595 1 0.107 -0.154 -0.037 -180.0 -25.0 0.0 1.00
+1004596 1 0.107 -0.154 -0.037 -180.0 -25.0 0.0 1.00
+1004597 1 0.107 -0.154 -0.037 -180.0 -25.0 0.0 1.00
+1004605 6 0.255 0.020 0.124 -90.0 0.0 -180.0 1.00
+1004606 6 0.255 0.020 0.124 -90.0 0.0 -180.0 1.00
+1004607 6 0.255 0.020 0.124 -90.0 0.0 -180.0 1.00
+1004608 6 0.255 0.020 0.124 -90.0 0.0 -180.0 1.00
+1004609 6 0.255 0.020 0.124 -90.0 0.0 -180.0 1.00
+1004610 6 0.255 0.020 0.124 -90.0 0.0 -180.0 1.00
+1004611 6 0.255 0.020 0.124 -90.0 0.0 -180.0 1.00
+1004612 2 0.040 0.060 0.000 0.0 0.0 0.0 1.00
+1004613 2 0.040 0.060 0.000 0.0 0.0 0.0 1.00
+1004614 2 0.040 0.060 0.000 0.0 0.0 0.0 1.00
+1004615 2 0.040 0.060 0.000 0.0 0.0 0.0 1.00
+1004616 2 0.040 0.060 0.000 0.0 0.0 0.0 1.00
+1004617 2 0.040 0.060 0.000 0.0 0.0 0.0 1.00
+1004618 1 0.010 -0.160 -0.010 0.0 0.0 0.0 1.00
+1004619 1 0.010 -0.160 -0.010 0.0 0.0 0.0 1.00
+1004620 1 0.010 -0.160 -0.010 0.0 0.0 0.0 1.00
+1004621 1 0.010 -0.160 -0.010 0.0 0.0 0.0 1.00
+1004622 1 0.010 -0.160 -0.010 0.0 0.0 0.0 1.00
+1004623 1 0.010 -0.160 -0.010 0.0 0.0 0.0 1.00
+1004624 1 0.116 -0.251 -0.010 0.0 0.0 0.0 1.00
+1004625 1 0.116 -0.251 -0.010 0.0 0.0 0.0 1.00
+1004626 1 0.116 -0.251 -0.010 0.0 0.0 0.0 1.00
+1004627 1 0.116 -0.251 -0.010 0.0 0.0 0.0 1.00
+1004628 1 0.116 -0.251 -0.010 0.0 0.0 0.0 1.00
+1004629 1 0.116 -0.251 -0.010 0.0 0.0 0.0 1.00
+1004630 1 0.055 -0.317 -0.010 0.0 0.0 0.0 1.00
+1004631 2 0.010 0.085 0.000 0.0 0.0 0.0 1.00
+1004632 1 0.104 -0.191 -0.010 0.0 0.0 0.0 1.00
+1004633 6 0.293 0.026 0.007 0.0 0.0 -180.0 1.00
+1004634 1 0.100 -0.220 -0.010 0.0 0.0 0.0 1.00
+1004635 2 0.080 0.030 0.000 0.0 0.0 0.0 1.00
+1004636 2 0.063 0.082 0.000 0.0 0.0 0.0 1.00
+1004643 1 0.099 -0.113 -0.001 0.0 0.0 0.0 1.00
+1004644 1 0.099 -0.113 -0.001 0.0 0.0 0.0 1.00
+1004645 1 0.099 -0.113 -0.001 0.0 0.0 0.0 1.00
+1004646 1 0.099 -0.113 -0.001 0.0 0.0 0.0 1.00
+1004647 1 0.099 -0.113 -0.001 0.0 0.0 0.0 1.00
+1004648 1 0.099 -0.113 -0.001 0.0 0.0 0.0 1.00
+1004649 1 0.099 -0.113 -0.001 0.0 0.0 0.0 1.00
+1004688 14 0.196 0.020 0.005 0.0 0.0 -180.0 1.00
+1004702 1 0.080 -0.253 -0.010 -180.0 0.0 0.0 1.00
+1004745 2 0.030 0.120 0.000 0.0 0.0 0.0 1.00
+1004746 2 0.030 0.120 0.000 0.0 0.0 0.0 1.00
+]]
+AC.SAMP=[[
+18891 18905 band 2 0.121 -0.004 0.001 -89.5 -5.4 -90.3 1.05 1 0.96|Бандана на голову
+18906 18910 band 2 0.09 0.019 -0.005 94 -171.8 86.1 1.31 1.25 1.31|Бандана
+18911 18920 mask 2 0.052 0.015 -0.004 -87.5 2.2 -95.2 1.12 1 1.03|Бандана на лицо
+18921 18925 hat 2 0.119 -0.006 -0.001 0.2 -5.7 -8.8 1.21 1.04 1.2|Берет
+18926 18935 hat 2 0.117 0.002 -0.006 0.8 -3.2 2.4 1.02 1.05 1|Кепка
+18936 18938 helmet -|Шлем
+18939 18943 hat -|Кепка назад
+18944 18946 hat -|Соломенная шляпа
+18947 18951 hat 2 0.118 0.003 0 0 0 0 1 1 1|Котелок
+18952 18952 helmet 2 0.067 0.015 -0.003 0 0 0 1.36 1.06 1.15|Боксёрский шлем
+18953 18954 hat 2 0.098 0.016 0.004 2 2 -17.8 1 1.04 1.15|Тёплая шапка
+18955 18959 hat 2 0.086 0.019 0.001 8.5 89.9 81.1 0.95 1.12 1|Кепка на глаза
+18960 18960 hat -|Кепка с поднятым козырьком
+18961 18961 hat -|Кепка дальнобойщика
+18962 18962 hat -|Ковбойская шляпа чёрная
+18963 18963 mask 2 0.049 0.021 -0.004 87.3 80.9 0 1.23 1.1 1.04|Маска CJ
+18964 18966 hat 2 0.112 0.018 0 85.4 120.3 4.5 1.16 1.13 1|Шапка-подшлемник
+18967 18969 hat 2 0.113 0.013 0.001 0 90 93.7 1 1 1|Панама
+18970 18970 hat 2 0.088 0.027 0 0 90 91.8 1.04 1.09 1|Тигровая шляпа
+18971 18973 hat 2 0.088 0.027 0 0 90 91.8 1.04 1.09 1|Модная шляпа
+18974 18974 mask -|Маска Зорро
+18975 18975 hair -|Волосы
+18645 18645 helmet 2 0.07 0.01 0.001 88.6 91.1 0 1.03 1.02 1|Мотошлем 1
+18976 18976 helmet 2 0.07 0.01 0.001 88.6 91.1 0 1.03 1.02 1|Мотошлем 2
+18977 18977 helmet 2 0.07 0.01 0.001 88.6 91.1 0 1.03 1.02 1|Мотошлем 3
+18978 18978 helmet 2 0.07 0.01 0.001 88.6 91.1 0 1.03 1.02 1|Мотошлем 4
+18979 18979 helmet 2 0.07 0.01 0.001 88.6 91.1 0 1.03 1.02 1|Мотошлем 5
+19006 19035 glasses -|Очки
+19036 19038 mask 2 0.076 0.045 -0.004 0 87.5 91.6 1 1.13 1.13|Хоккейная маска
+19039 19053 watch 6 -0.019 -0.011 -0.023 51.2 70.5 142.8 1.1 1.1 1|Часы
+19054 19058 back 1 0.129 -0.22 -0.001 0 87.4 0 0.26 0.22 0.28|Подарок на спину
+19064 19066 hat 2 0.122 0.003 0 91.5 96.9 2.7 0.89 1.17 1|Шапка Санты
+19067 19069 hat 2 0.124 -0.001 0.002 0 90 95.9 1.14 1.09 1|Вязаная шапка
+19085 19085 mask 2 0.055 0.025 -0.007 95.8 82.1 -8.9 1.04 1.14 1|Повязка на глаз
+19090 19092 hat 2 0.3 -0.042 0.009 0 8.5 171.8 0.54 0.63 0.58|Шапка с помпоном
+18638 18638 helmet 2 0.12 0.018 -0.009 5.3 -3.1 -3.2 1 1.08 1.02|Каска строителя 1
+19093 19093 helmet 2 0.074 -0.008 0 0 0 0 1.05 1.15 1.24|Каска строителя 2
+19160 19160 helmet 2 0.074 -0.008 0 0 0 0 1.05 1.15 1.24|Каска строителя 3
+18639 18639 hat -|Чёрная шляпа
+19094 19094 hat 2 0.105 0.003 0.001 11.6 -2.3 9.2 0.7 0.73 0.67|Шапка-бургер
+19095 19098 hat 2 0.124 -0.008 -0.007 0 0.9 -9 1.02 1.18 1.13|Ковбойская шляпа
+18636 18636 hat 2 0.131 0.028 0.006 -6.1 87.5 98 1.11 1.07 1.05|Кепка полицейского
+19099 19100 hat 2 0.128 -0.01 -0.007 0 0 -11.1 1.05 1.18 1.07|Шляпа шерифа
+19161 19162 hat 2 0.041 0.001 0.001 0 0 -20 1.08 1.17 1.22|Фуражка полиции
+19520 19520 hat 2 0.146 -0.012 -0.003 0 0 0 1 1.17 1.15|Фуражка пилота
+19521 19521 hat 2 0.146 -0.012 -0.003 0 0 0 1 1.17 1.15|Фуражка полицейского
+19101 19112 helmet 2 0.122 -0.002 -0.003 -177.6 177.8 169.9 1.12 1.09 1.2|Армейская каска
+19113 19115 helmet 2 0.122 -0.002 -0.003 -177.6 177.8 169.9 1.12 1.09 1.2|Смешная каска
+19116 19120 helmet 2 0.122 -0.002 -0.003 -177.6 177.8 169.9 1.12 1.09 1.2|Каска
+19141 19141 helmet 2 0.092 0.004 0 0 0 0 1.04 1.09 1.1|Шлем SWAT чёрный
+19514 19514 helmet 2 0.092 0.004 0 0 0 0 1.04 1.09 1.1|Шлем SWAT серый
+19200 19200 helmet 2 0.097 0.019 0 0 0 0 1 1 1|Шлем полиции
+19136 19136 hat 2 0.082 0.003 -0.003 0 0 0 1.13 1.14 1.25|Шляпа с волосами
+19137 19137 helmet 2 0.096 0.016 0.001 0 -2.1 7.7 1.06 1.19 1.24|Голова петуха
+19138 19140 glasses -|Полицейские очки
+19163 19163 mask -|Кожаная маска
+18640 18640 mask 2 -0.043 0.083 -0.003 0 0 146.8 0.24 0.19 0.23|Борода 1
+19077 19077 mask 18 0.064 0.034 -0.002 0 0 86.2 0.33 0.6 0.63|Борода 2
+19517 19517 mask 18 0.064 0.034 -0.002 0 0 86.2 0.33 0.6 0.63|Борода 3
+19519 19519 hair 2 0.057 -0.001 0.009 0 1.4 -8.7 1 0.95 0.94|Парик 1
+19274 19274 hair 2 0.119 0 0 0 0 31.5 1 1 1|Парик 2
+19314 19314 horns 2 0.087 0.001 -0.002 0 0 -83.2 0.71 0.6 0.32|Рога быка
+19320 19320 helmet 2 0.157 -0.004 0 0 89.8 0 0.66 0.63 0.72|Тыква на голову
+19330 19330 helmet 2 0.142 -0.032 0 0 0 0 0.83 0.81 0.86|Каска пожарного жёлтая
+19331 19331 helmet 2 0.142 -0.032 0 0 0 0 0.83 0.81 0.86|Каска пожарного чёрная
+19346 19346 hat 2 0.153 -0.027 0.003 95.7 68.8 -104.9 2.34 0.96 1.64|Хот-дог на голову
+19349 19349 glasses 2 0.081 0.104 0.033 108 -2 -86.6 0.77 0.73 1|Монокль
+19350 19350 mask 2 0.006 0.125 0.003 -179.6 -0.9 -79.8 1 1 1|Усы 1
+19351 19351 mask 2 0.003 0.114 -0.003 -179.6 -0.9 -80.2 1 1 1|Усы 2
+19352 19352 hat 2 0.11 -0.003 -0.004 -78.3 113.1 -13.8 1.04 1.1 1|Цилиндр 1
+19487 19487 hat 2 0.11 -0.003 -0.004 -78.3 113.1 -13.8 1.04 1.1 1|Цилиндр 2
+19421 19424 phones 2 0.057 0.004 0.002 -90.6 -175.3 92.6 1.02 1 1|Наушники
+19469 19469 scarf 17 0.033 0.055 -0.029 -178.3 173.6 165.8 0.97 1.52 1.38|Шарф на шею
+19472 19472 mask 2 -0.024 0.127 0.004 0 92.5 91.1 0.96 1.16 1.09|Противогаз
+19528 19528 hat 2 0.141 -0.006 0.05 0 0 -9.8 1 1.09 1.08|Шляпа волшебника
+19553 19553 hat 2 0.122 -0.014 0 0 -7.8 -32.6 1.13 1.28 1.18|Шляпа фермера
+19554 19554 hat 2 0.115 -0.004 0.005 0.4 -3.7 -0.4 1.11 1.25 1.3|Шапка бини
+19557 19557 mask 2 0.096 0.058 0 0 0 -11.7 1 0.6 0.96|Маска карнавальная
+19558 19558 hat 2 0.134 0.028 -0.002 0 0 -6.6 1.02 1.01 1.02|Кепка пиццерии
+11704 11704 mask 2 0.071 0.093 -0.005 90.6 75.5 87.2 0.34 0.71 0.43|Маска дьявола
+19197 19197 halo 2 0.21 0 0 0 84.5 0 0.27 0.27 0|Нимб
+19142 19142 vest 1 0.068 0.056 0.002 0 -2.2 -4.8 1.06 1.35 1.11|Бронежилет SWAT чёрный
+19515 19515 vest 1 0.088 0.065 0.002 0 -2.6 -5.7 0.94 1.22 0.9|Бронежилет SWAT серый
+19904 19904 vest 1 0.067 0.062 -0.011 2 89 177.5 1 1.15 1|Жилет рабочего
+19347 19347 badge 1 0.175 0.145 0.079 -76 19.8 55.1 1 1 1.66|Значок шерифа
+19776 19776 badge 1 0.089 0.182 0.097 -70.9 16.5 -92.2 1.52 1.49 1|Бейдж ФБР
+11712 11712 badge 1 0.167 0.161 0 84.8 67.5 -176.8 1.29 0.95 0.61|Крест на грудь
+19623 19623 badge 1 0.185 0.174 0 79.8 68.7 97.8 0.62 0.72 0.59|Фотоаппарат на грудь
+19078 19078 pet 1 0.284 -0.061 0.144 11 0 0 0.58 0.65 0.62|Попугай на плечо 1
+19079 19079 pet 1 0.284 -0.061 0.144 11 0 0 0.58 0.65 0.62|Попугай на плечо 2
+19315 19315 pet 1 0.212 0.1 -0.163 87.7 81 1.9 1 1 1|Олень на плечо
+19559 19559 back 1 0.172 -0.067 -0.009 0 89.3 0 0.97 0.96 0.84|Рюкзак туриста
+18637 18637 back 1 0.121 -0.026 0.1 90.5 0 -99.2 0.79 0.75 1|Щит полиции на спину
+19317 19317 back 1 0.047 -0.105 0.003 -0 52.4 1.4 0.74 1 0.82|Гитара красная на спину
+19318 19318 back 1 0.047 -0.105 0.003 -0 52.4 1.4 0.74 1 0.82|Гитара белая на спину
+19319 19319 back 1 0.047 -0.105 0.003 -0 52.4 1.4 0.74 1 0.82|Гитара чёрная на спину
+18632 18632 back 1 0.365 -0.131 0.193 -176.1 126.3 2.2 1.08 1.56 0.65|Удочка на спину
+18633 18633 back 1 -0.038 -0.123 0.007 2.2 18.1 -90 1 1 1|Балонный ключ на спину
+18634 18634 back 1 -0.066 -0.113 0.055 -2 24.3 -91 1 1 1|Лом на спину
+18635 18635 back 1 0.012 -0.167 0.189 0 126.1 0 1.67 1.34 1.52|Молоток на спину
+18890 18890 back 1 -0.054 -0.026 0.06 0 -65.3 -176.8 0.98 1 0.47|Грабли на спину
+19581 19581 back 1 0.318 -0.103 -0.158 -88.2 -2 -61.7 0.79 0.8 0.74|Сковорода на спину
+19590 19590 back 1 0.283 -0.116 0.107 1.6 151.6 92.5 0.96 0.88 0.72|Меч на спину
+19591 19591 back 1 0.002 -0.117 -0.065 0.4 70.8 -0.3 0.65 1 0.89|Веер на спину
+19631 19631 back 1 0.067 -0.128 -0.005 -1.8 -28.2 91.3 1 0.8 1|Кувалда на спину
+19878 19878 back 1 0.096 -0.141 -0.013 -90.7 -1.5 -158.2 0.76 0.76 0.76|Скейт на спину
+19630 19630 back 1 0.092 -0.118 -0.041 0 149.4 0 1.92 3.26 1.61|Рыба на спину
+19944 19944 back 1 -0.048 -0.097 -0.008 93.2 0 -54.5 0.73 0.74 0.76|Мешок на спину
+19086 19086 back 1 0.356 -0.13 0.033 0 156.9 0 0.67 0.62 0.64|Пила на спину
+19624 19624 bag 5 0.074 0.031 0.017 0 -90 0 1 1 1|Чемодан
+19921 19921 bag 5 0.089 0.037 -0.016 65.7 2.7 -82.3 0.81 0.79 0.72|Ящик с инструментами
+]]
+local function sane(v)
+if v[1]<1 or v[1]>18 then return false end
+for i=2,10 do if v[i]~=v[i]or abs(v[i])>(i<5 and 10 or i<8 and 100000 or 100)then return false end end
+local n=0
+for i=8,10 do if v[i]<0 then return false elseif v[i]>0.001 then n=n+1 end end
+return n>=2
+end
+local pedVt,carVt=0,0
+local function valid(id)
+id=base(id)
+if id>=NEW then return isNew(id-NEW)end
+local p=info(id)
+local vt=ptr(p)and u32at(p)or 0
+return ptr(vt)and vt~=pedVt and vt~=carVt and(AC.seen[id]~=nil or not isModelInCdimage or isModelInCdimage(id))
+end
+local db,places,fams,have,stock,multi,auto={},{},{},{},{},{},{}
+local COLORS={{'черн',24,24,26},{'красн',255,45,45},{'синий',60,100,255},{'синяя',60,100,255},{'синее',60,100,255},{'голуб',110,200,255},{'зелен',60,210,80},{'желт',255,220,50},
+{'оранж',255,145,35},{'фиолет',155,70,235},{'розов',255,120,200},{'бирюз',50,225,205},{'белый',255,255,255},{'белая',255,255,255},{'белое',255,255,255}}
+function AC.rgb(r,g,b)return bit.tobit(0xFF000000+floor(b)*65536+floor(g)*256+floor(r))end
+local function variant(key,low)
+local k=7
+for i=1,#low do k=(k*31+low:byte(i))%197 end
+while db[(k+1)*VB+key]do k=(k+1)%197 end
+return(k+1)*VB+key
+end
+local function loadDb()
+local data,n=loadCat(),0
+coroutine.yield()
+db,places,fams,have,multi,auto={},{},{},{},{},{}
+local items,vars,placed={},{},{}
+for k,l in pairs(data)do have[k]=#l>100 end
+for _,line in ipairs(data.names or{})do
+local id,how,slot,born,name=line:match('^(%d+)\t(%a?)\t(%d+)\t(%d+)\t(.*)$')
+id,slot=tonumber(id),tonumber(slot)
+if id and not lower(name):find('для охранник',1,true)then
+local key=id
+if how=='A'then key=isNew(id-SHIFT)and NEW+id-SHIFT or nil end
+local d,low=key and db[key],lower(plain(name))
+items[low]=items[low]or{name=plain(name),slot=slot,born=tonumber(born),samp=how=='N'}
+if key and not d then db[key]={name=name,slot=slot,born=tonumber(born),samp=how=='N'}
+elseif d and d.name~=name then
+if slot~=d.slot and(slot==6 or slot==7)and(d.slot==6 or d.slot==7)then d.twin=true end
+if plain(d.name)==plain(name)then d.name,d.q=plain(name),true
 else
-U.sel,U.yaw,U.spin=it.id,-0.38,os.clock()+1.2
-if U.last==it.id and os.clock()-(U.lastAt or 0)<0.35 then SK.wear(it.id)end
-U.last,U.lastAt=it.id,os.clock()
+d.more,d.alt=(d.more or'')..' '..name,d.alt or{}
+d.alt[low]=items[low]
 end
 end
-local hv=animate('skh'..it.id,hov and 1 or 0,14)
-local sl=animate('sks'..it.id,sel and 1 or 0,14)
+end
+n=n+1
+if n%100==0 then coroutine.yield()end
+end
+AC.noNames=not have.names
+for line in AC.SAMP:gmatch('[^\n]+')do
+local a,b,kind,pos,name=line:match('^(%d+) (%d+) (%a+) ([^|]+)|(.+)$')
+if a then
+a,b=tonumber(a),tonumber(b)
+local v=pos~='-'and nums(pos)or nil
+if v then v[11],v[12]=0,0 end
+for id=a,b do
+stock[id]=v
+if not db[id]then db[id]={name=a<b and name..' '..id-a+1 or name,slot=0,born=0,kind=kind}
+else db[id].more=(db[id].more or'')..' '..name end
+db[id].samp=true
+end
+end
+end
+for key,d in pairs(db)do
+d.plain=lower(plain(d.name))
+if d.q or plain(d.name)~=d.name then
+d.fam=d.slot..' '..d.plain
+fams[d.fam]=fams[d.fam]or{}
+table.insert(fams[d.fam],key)
+end
+end
+for _,l in pairs(fams)do table.sort(l)end
+coroutine.yield()
+for _,part in ipairs({'p1','p2','p3'})do
+for _,line in ipairs(data[part]or{})do
+local list,name=line:match('^(.-)\t(.*)$')
+local v=nums(list or'')
+if#v==12 then
+local id,new=table.remove(v,1),table.remove(v,1)
+local key=new==1 and NEW+id or id
+local low=lower(plain(name))
+if part=='p1'and not db[key]and items[low]and valid(key)then
+local q=items[low]
+db[key]={name=q.name,slot=q.slot,born=q.born,samp=q.samp,plain=low}
+end
+local d=db[key]
+if d and sane(v)then
+v[11],v[12]=0,0
+if part=='p1'then placed[low]=true end
+if part=='p1'and low~=d.plain and items[low]then
+vars[key]=vars[key]or{}
+if not vars[key][low]then vars[key][low]=v end
+end
+local old,fits=places[key],low==d.plain and 3 or 1
+if not old or fits>old.fits then places[key]={v=v,fits=fits}end
+end
+end
+n=n+1
+if n%100==0 then coroutine.yield()end
+end
+end
+for _,d in pairs(db)do d.was=d.alt end
+local keys={}
+for key,d in pairs(db)do if vars[key]or d.was and not d.twin then keys[#keys+1]=key end end
+table.sort(keys)
+for _,key in ipairs(keys)do
+local d,p,l=db[key],places[key],{}
+for low,v in pairs(vars[key]or{})do l[#l+1]={low,v}end
+for low in pairs(not d.twin and d.was or{})do
+if not(vars[key]and vars[key][low])and not placed[low]then l[#l+1]={low}end
+end
+table.sort(l,function(a,b)
+local x,y=items[a[1]].born,items[b[1]].born
+if x~=y then return x<y end
+return a[1]<b[1]
+end)
+if l[1]and l[1][2]and not(p and p.fits==3)and(d.kind or placed[d.plain])then
+local q=items[l[1][1]]
+db[key]={name=q.name,slot=q.slot,born=q.born,samp=d.samp or q.samp,plain=l[1][1],more=(d.more or'')..' '..d.name}
+places[key]={v=l[1][2],fits=3}
+table.remove(l,1)
+end
+local group={key}
+for _,o in ipairs(l)do
+local q,id=items[o[1]],variant(key,o[1])
+db[id]={name=q.name,slot=q.slot,born=q.born,samp=d.samp or q.samp,plain=o[1]}
+places[id]=o[2]and{v=o[2],fits=3}or places[key]and{v=places[key].v,fits=1}or nil
+multi[key]=true
+group[#group+1]=id
+end
+local found={}
+for _,id in ipairs(group)do
+for _,c in ipairs(db[id].plain:find('о%-')and{}or COLORS)do if db[id].plain:find(c[1],1,true)then found[#found+1]={id,AC.rgb(c[2],c[3],c[4])};break end end
+end
+local mixed
+for _,f in ipairs(found)do mixed=mixed or f[2]~=found[1][2]end
+if mixed then for _,f in ipairs(found)do auto[f[1]]={f[2],f[2]}end end
+end
+coroutine.yield()
+for line in AC.BUILT:gmatch('[^\n]+')do
+local v=nums(line)
+local key=table.remove(v,1)
+v[9],v[10],v[11],v[12]=v[9]or v[8],v[10]or v[8],0,0
+if not places[key]then places[key]={v=v,built=true}end
+end
+end
+local need
+function AC.fetchNames()
+if AC.fetching or not AC.ready then return end
+if not need then
+need={}
+for _,j in ipairs(JOBS)do
+j.empty=not have[j[1]]
+if j.empty or os.time()-C.cat>7*86400 then need[#need+1]=j end
+end
+end
+local q=table.remove(need,1)
+if not q then return end
+os.remove(RAW)
+local ok=pcall(downloadUrlToFile,q[2],RAW,function(_,status)
+if(status==dlstatus.STATUS_ENDDOWNLOADDATA or status==dlstatus.STATUSEX_ENDDOWNLOAD)and AC.job==q and AC.fetching==1 then AC.fetching=2 end
+end)
+AC.fetching,AC.job,AC.fetchTill=1,q,os.clock()+60
+if not ok then AC.fetched(nil)end
+end
+function AC.fetched(lines)
+local q=AC.job
+AC.fetching,AC.conv=nil,nil
+os.remove(RAW)
+if lines and#lines>100 then
+local data,o=loadCat(),{}
+data[q[1]]=lines
+for _,j in ipairs(JOBS)do if data[j[1]]then o[#o+1]='== '..j[1]..'\n'..table.concat(data[j[1]],'\n')end end
+writeFile(CAT,table.concat(o,'\n')..'\n')
+AC.got=true
+elseif q.empty then AC.fetchBad=true else AC.fetchOld=true end
+if#need==0 and not AC.fetchBad and not AC.fetchOld then C.cat=os.time();dirty=true end
+if AC.got and(#need==0 or q==JOBS[1]and q.empty)then AC.ready,AC.scanJob,AC.got=nil,nil,nil end
+end
+local function fetchTick()
+if AC.fetching==2 then
+AC.conv=AC.conv or coroutine.create(AC.job[3])
+for _=1,6 do
+local ok,r=coroutine.resume(AC.conv)
+if not ok then print('[HirotoHelper] список аксессуаров: '..tostring(r))end
+if not ok or coroutine.status(AC.conv)=='dead'then AC.fetched(ok and r or nil);return end
+end
+elseif AC.fetching==1 and os.clock()>AC.fetchTill then AC.fetched(nil)end
+end
+local SEEN,LEARN=HH.DIR..'acs_seen.txt',8
+local seen,sent,counted={},{},{}
+AC.seen,AC.via,AC.near=seen,{},{}
+local function same(a,b)
+if a[1]~=b[1]or a[11]~=b[11]or a[12]~=b[12]then return false end
+for i=2,4 do if abs(a[i]-b[i])>0.006 then return false end end
+for i=5,7 do if abs((a[i]-b[i]+180)%360-180)>1.5 then return false end end
+for i=8,10 do if abs(a[i]-b[i])>0.02 then return false end end
+return true
+end
+local function learn(id,v,own,via,pid)
+if raw(id)<300 and id<NEW or raw(id)>200000 or not sane(v)then return end
+if sent[id]and same(sent[id],v)then return end
+AC.via[id]=via
+if id>=NEW then AC.newVia=via end
+local list,hit=seen[id],nil
+if not list then list={};seen[id]=list end
+for _,o in ipairs(list)do if same(o,v)then hit=o end end
+counted[pid]=counted[pid]or{}
+if hit and counted[pid][id]==hit then return end
+if not hit then
+hit={unpack(v,1,12)}
+hit[13],hit[14]=0,0
+if#list>=LEARN then
+local k=1
+for i,o in ipairs(list)do if o[14]<list[k][14]or o[14]==list[k][14]and o[13]<list[k][13]then k=i end end
+list[k]=hit
+else list[#list+1]=hit end
+end
+counted[pid][id]=hit
+if hit[13]<9999 then hit[13]=hit[13]+1 end
+if own then for _,o in ipairs(list)do o[14]=o==hit and 1 or 0 end end
+AC.seenDirty=AC.seenDirty or os.clock()
+end
+local function known(id)
+local list=seen[id]
+if not list then return end
+local best
+for _,o in ipairs(list)do
+if o[14]==1 then return o,true end
+if not best or o[13]>best[13]then best=o end
+end
+return best,best[13]>=2
+end
+local function loadSeen()
+for line in(readFile(SEEN)or''):gmatch('[^\r\n]+')do
+local v=nums(line)
+if#v==16 then
+local id=table.remove(v,1)
+local via=table.remove(v,15)==1 and'box'or'rpc'
+if sane(v)then
+AC.via[id]=via
+if id>=NEW then AC.newVia=via end
+seen[id]=seen[id]or{}
+if#seen[id]<LEARN then table.insert(seen[id],v)end
+end
+end
+end
+end
+function AC.saveSeen()
+AC.seenDirty=nil
+local keys,o={},{}
+for id in pairs(seen)do keys[#keys+1]=id end
+table.sort(keys)
+for _,id in ipairs(keys)do
+for _,v in ipairs(seen[id])do
+o[#o+1]=string.format('%d %d %.4f %.4f %.4f %.2f %.2f %.2f %.5f %.5f %.5f %.0f %.0f %d %d %d',id,v[1],v[2],v[3],v[4],v[5]%360,v[6]%360,v[7]%360,
+v[8],v[9],v[10],v[11],v[12],v[13],v[14],AC.via[id]=='box'and 1 or 0)
+end
+end
+writeFile(SEEN,table.concat(o,'\n')..'\n')
+end
+AC.list,AC.byId={},{}
+local function describe(id)
+local d=db[id]or{name='Аксессуар '..raw(id),slot=5,born=0}
+local it={id=id,num=raw(id),name=d.name,born=d.born,pair=d.twin,samp=d.samp,kind=d.kind}
+local low=lower(d.name)
+if not it.kind then for _,w in ipairs(RUS)do if low:find(w[1],1,true)then it.kind=w[2];break end end end
+it.kind=it.kind or id>=321 and id<=372 and'back'or SLOT[d.slot]or'back'
+it.tab=TAB[it.kind]
+if it.kind=='pad'or it.kind=='arm'or it.kind=='glove'or it.kind=='foot'then
+it.side=(low:find('прав',1,true)or(low..' '):find(' r ',1,true))and 2 or(low:find('лев',1,true)or(low..' '):find(' l ',1,true))and 1
+or(d.slot==3 or d.slot==4 or d.slot==7)and 2 or 1
+end
+if d.twin then
+it.name=it.name:gsub(' [LR]$',''):gsub(' [LR] %(',' (')
+end
+it.hay=lower(it.num..' '..d.name..' '..(d.more or'')..(d.samp and' sa-mp samp самп'or''))
+return it
+end
+local function scan()
+pedVt,carVt=u32at(info(7)),u32at(info(400))
+if not ptr(pedVt)then return end
+loadDb()
+coroutine.yield()
+local list,n={},0
+for id in pairs(db)do
+if valid(id)then list[#list+1]=describe(id)end
+n=n+1
+if n%40==0 then coroutine.yield()end
+end
+AC.arrange(list)
+AC.ready=true
+end
+function AC.arrange(list)
+table.sort(list,function(a,b)
+if C.sort==3 then
+local x,y=a.low or lower(a.name),b.low or lower(b.name)
+a.low,b.low=x,y
+if x~=y then return x<y end
+elseif a.born~=b.born then
+if C.sort==2 then return a.born<b.born end
+return a.born>b.born
+end
+return a.id>b.id
+end)
+AC.list,AC.byId=list,{}
+for _,it in ipairs(list)do AC.byId[it.id]=it end
+AC.rev=(AC.rev or 0)+1
+end
+function AC.item(id)return AC.byId[id]end
+function AC.name(id)return AC.byId[id]and AC.byId[id].name or'Модель '..raw(id)end
+local function matrix(rx,ry,rz)
+local a,b,c=math.rad(rx),math.rad(ry),math.rad(rz)
+local ca,sa,cb,sb,cc,sc=cos(a),sin(a),cos(b),sin(b),cos(c),sin(c)
+return{cb*cc,-cb*sc,sb,
+ca*sc+sa*sb*cc,ca*cc-sa*sb*sc,-sa*cb,
+sa*sc-ca*sb*cc,sa*cc+ca*sb*sc,ca*cb}
+end
+AC.matrix=matrix
+local TABLE={
+{18645,18645,2,0.07,0,0,88,75,0},{18976,18979,2,0.07,0,0,88,75,0},
+{19006,19035,2,0.09,0.04,0,88,75,0},{19138,19140,2,0.09,0.04,0,88,75,0},
+{18911,18920,2,0.083,0.025,-0.002,-85.5,8.6,-92.8},
+{18974,18974,2,0.085,0.034,-0.0015,90,90,0,1.1,1.2,1},{19036,19038,2,0.093,0.041,-0.007,90,90,0},
+{19472,19472,2,0.009,0.138,-0.004,90,90,0,1,1.19,1},{18636,18636,2,0.131,0.039,-0.004,0,90,88,1.055,1.077,1},
+{18944,18951,2,0.154,0.009,-0.009,0,0,0,1,1.18,1.12},{18962,18962,2,0.154,0.009,-0.009,0,0,0,1,1.18,1.12},
+{18961,18961,2,0.12,0.024,-0.003,0,90,90,1.028,1.029,1},{19064,19066,2,0.112,0.023,-0.006,90,102.4,0,1.111,1.065,1},
+{19101,19112,2,0.152,0,-0.006,0,0,0},{19200,19200,2,0.122,0.002,-0.007,0,0,0,1,1,1.17},
+{19352,19352,2,0.12,0.008,-0.003,90,78.9,180,1.053,1,1},{19487,19487,2,0.101,0,0,5.5,84.6,83.7},
+{19528,19528,2,0.137,0.003,0.003,1.9,-6.3,-12.1},{19559,19559,1,0.111,-0.006,0,2.9,89.7,0},
+{19142,19142,1,0.085,0.05,0,0,0,0,1,1.18,1.08},{19515,19515,1,0.085,0.05,0,0,0,0,1,1.18,1.08},
+{371,371,1,0.039,-0.089,-0.010,0,90,0},
+}
+local BODY={hat={2,0.118,0.003,0},helmet={2,0.081,0.020,0},mask={2,0.073,0.053,0},glasses={2,0.050,0.044,0},halo={2,0.250,0,0},
+hair={2,0.081,0.010,0},horns={2,0.118,0.010,0},band={2,0.100,0.010,0},phones={2,0.057,0.004,0},neck={17,-0.006,0.070,0},scarf={17,-0.030,0.060,0},
+back={1,0.114,-0.170,0},vest={1,0.058,0.025,0},waist={1,-0.152,0.048,0},hip={1,-0.2,0,-0.2},pet={1,0.378,-0.027,0.167},badge={1,0.185,0.130,0},
+bag={5,0.25,0.02,0,0,0,180},hand={6,0.06,0.02,0.15,0,-90,0},watch={5,-0.01,0,0},pad={3,0,0,0,0,0,180},arm={13,0.13,0,0,0,0,180},glove={13,0.22,0,0,0,0,180},foot={9,0.05,0.05,0,0,180,0}}
+local function family(id,built)
+local f=db[id]and db[id].fam
+if not f then return end
+for pass=built and 4 or 1,built and 4 or 3 do
+for _,k in ipairs(fams[f])do
+if k~=id then
+local p,v=places[k],nil
+if pass==1 then v=cfg.pos[k]elseif pass==2 then v=p and not p.built and p.v elseif pass==4 then v=p and p.v
+else
+local w,sure=known(k)
+v=sure and w
+end
+if v then return v end
+end
+end
+end
+end
+function AC.placeOf(id)
+if cfg.pos[id]then return cfg.pos[id],'own'end
+local p=places[id]
+local w,sure=known(id%VB)
+if w and(id>=VB or multi[id])and not(p and p.v[1]==w[1])then w,sure=nil,nil end
+if w and w[14]==1 then return w,'server'end
+if stock[id]and not(p and p.fits==3)and db[id].kind then return stock[id],'list'end
+if p and not p.built and not(db[id]and db[id].kind)then return p.v,'list'end
+if sure then return w,'server'end
+local v=family(id)
+if v then return v,'list'end
+v=p and p.v or family(id,true)
+if v then return v,'calc'end
+if w then return w,'server'end
+if stock[id%VB]then return stock[id%VB],'list'end
+for _,r in ipairs(TABLE)do
+if id>=r[1]and id<=r[2]then return{r[3],r[4],r[5],r[6],r[7],r[8],r[9],r[10]or 1,r[11]or 1,r[12]or 1,0,0},'list'end
+end
+local it=AC.byId[id]
+local b=BODY[it and it.kind or'back']
+local side=it and it.side==2 and(b[1]==3 or b[1]==13 or b[1]==9)and 1 or 0
+return{b[1]+side,b[2],b[3],b[4],b[5]or 0,b[6]or 0,b[7]or 0,1,1,1,0,0},'guess'
+end
+function AC.color(id)return cfg.color[id]or auto[id]end
+function AC.place(id)
+local v,how=AC.placeOf(id)
+local c=AC.color(id)
+if c then
+v={unpack(v,1,12)}
+v[11],v[12]=c[1],c[2]
+end
+return v,how
+end
+local function tint(M,v)
+if not M.mat or v[11]==0 and v[12]==0 then return nil end
+local t={}
+for k=2,1,-1 do
+local c,at=v[10+k],M.mat[k]
+if at and c~=0 then t[at]={bit.band(c,255),bit.band(bit.rshift(c,8),255),bit.band(bit.rshift(c,16),255)}end
+end
+return t
+end
+function AC.repaint(id)
+local m=AC.loaded[id]
+if m and m.rt then L.giveBack(m.rt);m.rt=nil end
+end
+function AC.exact(id)return(select(2,AC.place(id)))~='guess'end
+function AC.unit(u)
+if u%VB<TW then return AC.place(u)end
+local v=AC.place(u-TW)
+if v[1]~=9 and v[1]~=10 then return end
+v={unpack(v,1,12)}
+v[1],v[4],v[5],v[6]=19-v[1],-v[4],-v[5],-v[6]
+return v
+end
+function AC.units(list)
+local o={}
+for _,id in ipairs(list)do
+o[#o+1]=id
+if AC.byId[id]and AC.byId[id].pair then o[#o+1]=id+TW end
+end
+return o
+end
+local function geometry(id)
+local mi=desc(id)
+local obj=ptr(mi)and u32at(mi+0x1C)or 0
+if not ptr(obj)then return end
+local t=bit.band(u32at(obj),255)
+if t==1 then return u32at(obj+0x18)end
+local best,link,guard=nil,u32at(obj+8),0
+while t==2 and ptr(link)and link~=obj+8 and guard<16 do
+local g=u32at(link-0x40+0x18)
+if ptr(g)and(not best or u32at(g+16)>u32at(best+16))then best=g end
+link,guard=u32at(link),guard+1
+end
+return best
+end
+local function build(id)
+local M={tex={},col={},edge={},id=id}
+local geo=geometry(id)
+if not geo then return nil,'модель не загружена'end
+local err,G=L.readGeometry(geo,M)
+if not G then L.drop(M);return nil,err end
+M.mat={G.tex[0],G.tex[1]}
+local it,v,how=AC.byId[id],AC.place(id)
+local nv,nt=G.nv,0
+M.nv=nv
+M.p,M.n,M.uv=ffi.new('float[?]',nv*3),ffi.new('float[?]',nv*3),ffi.new('float[?]',nv*2)
+M.tr,M.mt=ffi.new('uint16_t[?]',G.nt*3),ffi.new('uint8_t[?]',G.nt)
+local A
+local bone,R=v[1],matrix(v[5],v[6],v[7])
+if bone>=9 and bone<=12 then A={-R[7],-R[8],-R[9],-R[1],-R[2],-R[3],R[4],R[5],R[6]}
+elseif bone==1 or bone==2 or bone>=15 then A={R[7],R[8],R[9],R[1],R[2],R[3],R[4],R[5],R[6]}
+else
+A={1,0,0,0,0,1,0,-1,0}
+if base(id)>=NEW and how=='calc'then
+local a,b={math.huge,math.huge,math.huge},{-math.huge,-math.huge,-math.huge}
+for i=0,nv-1 do for q=0,2 do local x=G.v[i*3+q];a[q+1],b[q+1]=min(a[q+1],x),max(b[q+1],x)end end
+if b[1]-a[1]<1.9*max(b[2]-a[2],b[3]-a[3])then A={0,0,1,1,0,0,0,1,0}end
+end
+end
+M.back,M.behind=A,it and it.tab==4 and bone==1
+local sum,p,n=0,M.p,M.n
+for i=0,nv-1 do
+local o=i*3
+local x,y,z=G.v[o],G.v[o+1],G.v[o+2]
+p[o],p[o+1],p[o+2]=A[1]*x+A[2]*y+A[3]*z,A[4]*x+A[5]*y+A[6]*z,A[7]*x+A[8]*y+A[9]*z
+if G.hasN then
+x,y,z=G.n[o],G.n[o+1],G.n[o+2]
+n[o],n[o+1],n[o+2]=A[1]*x+A[2]*y+A[3]*z,A[4]*x+A[5]*y+A[6]*z,A[7]*x+A[8]*y+A[9]*z
+sum=sum+abs(x)+abs(y)+abs(z)
+end
+M.uv[i*2],M.uv[i*2+1]=G.uv[i*2],G.uv[i*2+1]
+end
+for i=0,G.nt-1 do
+local a,c,d=G.tr[i*4],G.tr[i*4+1],G.tr[i*4+2]
+if a<nv and c<nv and d<nv then
+M.tr[nt*3],M.tr[nt*3+1],M.tr[nt*3+2],M.mt[nt]=a,c,d,min(31,G.tex[G.tr[i*4+3]]or 0)
+nt=nt+1
+end
+end
+M.nt=nt
+if nt==0 then L.drop(M);return nil,'пустая модель'end
+if not G.hasN or sum<nv*0.2 then
+ffi.fill(n,nv*12)
+for t=0,nt-1 do
+local a,b,c=M.tr[t*3]*3,M.tr[t*3+1]*3,M.tr[t*3+2]*3
+local ux,uy,uz,wx,wy,wz=p[b]-p[a],p[b+1]-p[a+1],p[b+2]-p[a+2],p[c]-p[a],p[c+1]-p[a+1],p[c+2]-p[a+2]
+local x,y,z=uy*wz-uz*wy,uz*wx-ux*wz,ux*wy-uy*wx
+n[a],n[a+1],n[a+2]=n[a]+x,n[a+1]+y,n[a+2]+z
+n[b],n[b+1],n[b+2]=n[b]+x,n[b+1]+y,n[b+2]+z
+n[c],n[c+1],n[c+2]=n[c]+x,n[c+1]+y,n[c+2]+z
+end
+for i=0,nv-1 do n[i*3],n[i*3+1],n[i*3+2]=L.norm(n[i*3],n[i*3+1],n[i*3+2])end
+end
+local lo,hi={},{}
+for q=0,2 do lo[q],hi[q]=math.huge,-math.huge end
+for t=0,nt*3-1 do
+local o=M.tr[t]*3
+for q=0,2 do lo[q],hi[q]=min(lo[q],p[o+q]),max(hi[q],p[o+q])end
+end
+M.lo,M.hi,M.cx,M.cz=lo[1],hi[1],(lo[0]+hi[0])/2,(lo[2]+hi[2])/2
+if not(max(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2])>0.001)then L.drop(M);return nil,'размер'end
+L.wrap(M)
+return M
+end
+local function frame(M,yaw,w,h)
+local half,c,s=0,cos(yaw),sin(yaw)
+for i=0,M.nv-1 do half=max(half,abs((M.p[i*3]-M.cx)*c+(M.p[i*3+2]-M.cz)*s))end
+local size=max(M.hi-M.lo,half*2*h/w)*1.16
+return(M.hi+M.lo)/2+size/2,size
+end
+local P=L.pool({build=build,ask=ask,loaded=loaded,done=done,what='аксессуар'})
+AC.loaded=P.list
+pcall(ffi.cdef,'typedef struct { uint32_t size, load; uint64_t tp, ap, tf, af, tv, av, ax; } AC_MEMORY; int __stdcall GlobalMemoryStatusEx(AC_MEMORY*);')
+local mem
+function AC.tight()
+if os.clock()<(AC.memAt or 0)then return AC.memLow end
+AC.memAt=os.clock()+1
+pcall(function()
+mem=mem or ffi.new('AC_MEMORY')
+mem.size=ffi.sizeof('AC_MEMORY')
+if ffi.C.GlobalMemoryStatusEx(mem)~=0 then AC.memLow=tonumber(mem.av)<450*1048576 end
+end)
+return AC.memLow
+end
+function AC.want(id)
+local m=P.list[id]or P.want(id)
+if not m.M and not m.asked and not m.bad and base(id)>=NEW and not loaded(id)and AC.tight()then m.bad='мало памяти'end
+m.seen=os.clock()
+return m
+end
+local function shaped(M,id)
+local v,A,K,L2=AC.place(id),M.back,{},{}
+local s={v[8],v[9],v[10]}
+local big=max(s[1],s[2],s[3])
+for i=1,3 do s[i]=s[i]/big end
+for i=0,2 do for j=0,2 do
+local a,b=0,0
+for q=1,3 do
+local w=A[i*3+q]*A[j*3+q]
+a,b=a+w*s[q],b+w/max(s[q],0.02)
+end
+K[i*3+j+1],L2[i*3+j+1]=a,b
+end end
+local nv,p,n=M.nv,ffi.new('float[?]',M.nv*3),ffi.new('float[?]',M.nv*3)
+local lo,hi={math.huge,math.huge,math.huge},{-math.huge,-math.huge,-math.huge}
+local function bounds()
+for q=1,3 do lo[q],hi[q]=math.huge,-math.huge end
+for t=0,M.nt*3-1 do
+local o=M.tr[t]*3
+for q=1,3 do lo[q],hi[q]=min(lo[q],p[o+q-1]),max(hi[q],p[o+q-1])end
+end
+end
+for i=0,nv-1 do
+local o=i*3
+local x,y,z,a,b,c=M.p[o],M.p[o+1],M.p[o+2],M.n[o],M.n[o+1],M.n[o+2]
+p[o],p[o+1],p[o+2]=K[1]*x+K[2]*y+K[3]*z,K[4]*x+K[5]*y+K[6]*z,K[7]*x+K[8]*y+K[9]*z
+x,y,z=L2[1]*a+L2[2]*b+L2[3]*c,L2[4]*a+L2[5]*b+L2[6]*c,L2[7]*a+L2[8]*b+L2[9]*c
+local l=max(sqrt(x*x+y*y+z*z),1e-6)
+n[o],n[o+1],n[o+2]=x/l,y/l,z/l
+end
+bounds()
+local tall,wide=hi[2]-lo[2],min(hi[1]-lo[1],hi[3]-lo[3])
+if tall<wide*0.3 then
+local c,e=cos(0.6),sin(0.6)
+for i=0,nv-1 do
+local o=i*3
+local y,z=p[o+1],p[o+2]
+p[o+1],p[o+2]=y*c-z*e,y*e+z*c
+y,z=n[o+1],n[o+2]
+n[o+1],n[o+2]=y*c-z*e,y*e+z*c
+end
+bounds()
+end
+if not M.parts then L.group(M)end
+return{p=p,n=n,nv=nv,nt=M.nt,uv=M.uv,ix=M.ix,parts=M.parts,tex=M.tex,edge=M.edge,col=M.col,behind=M.behind,tint=tint(M,v),
+lo=lo[2],hi=hi[2],cx=(lo[1]+hi[1])/2,cz=(lo[3]+hi[3])/2}
+end
+function AC.thumb(dl,id,x,y,w,h,zoom,alpha)
+local m=AC.want(id)
+if m.M then
+local M=m.M
+if not(m.rt and m.rt.tex)then
+local yaw=(M.behind and math.pi or 0)-0.45
+local V=shaped(M,id)
+local top,size=frame(V,yaw,4,3)
+m.rt=L.shot(V,yaw,top,size,D(152)*2,D(114)*2)
+end
+if m.rt and m.rt.tex then
+local ih=min(h,w*0.75)*(zoom or 1)
+L.picture(dl,m.rt,x+w/2,y+(h-ih)/2,ih,floor(255*min(1,(os.clock()-m.born)*5)*alpha))
+end
+elseif m.bad then
+local s=w>D(80)and'нет картинки'or'-'
+local ts=imgui.CalcTextSize(s)
+dl:AddText(V2(x+(w-ts.x)/2,y+(h-ts.y)/2),u32(T.dim),s)
+else L.wheel(dl,x+w/2,y+h/2,min(D(13),h*0.3))end
+end
+local worn3d={}
+function AC.onBody(u,S)
+local id=real(u)
+local m,v=AC.want(id),AC.unit(u)
+local I=m.M
+if not I or not v then return nil,m.bad end
+local c=worn3d[u]
+if c and c.I==I and c.S==S then
+local ok=true
+for i=1,10 do if c.v[i]~=v[i]then ok=false;break end end
+if ok then c.at,c.D.tint=os.clock(),tint(I,v);return c.D end
+end
+local B=L.bone(S,v[1])
+if not B then return nil,'нет кости'end
+local R,A=matrix(v[5],v[6],v[7]),I.back
+local sx,sy,sz=v[8],v[9],v[10]
+local Q,N={},{}
+for q=1,3 do
+local r1,r2,r3=B[q],B[3+q],B[6+q]
+local a=(R[1]*r1+R[4]*r2+R[7]*r3)
+local b=(R[2]*r1+R[5]*r2+R[8]*r3)
+local e=(R[3]*r1+R[6]*r2+R[9]*r3)
+for k=0,2 do
+Q[(q-1)*3+k+1]=a*sx*A[k*3+1]+b*sy*A[k*3+2]+e*sz*A[k*3+3]
+N[(q-1)*3+k+1]=a*A[k*3+1]+b*A[k*3+2]+e*A[k*3+3]
+end
+Q[9+q]=v[2]*r1+v[3]*r2+v[4]*r3+B[9+q]
+end
+if not I.parts then L.group(I)end
+local nv=I.nv
+local O=c and c.D.cap>=nv and c.D or{p=ffi.new('float[?]',nv*3),n=ffi.new('float[?]',nv*3),cap=nv}
+local D3={p=O.p,n=O.n,cap=O.cap,nv=nv,nt=I.nt,uv=I.uv,ix=I.ix,parts=I.parts,tex=I.tex,edge=I.edge,col=I.col,tint=tint(I,v),cx=S.cx,cz=S.cz}
+if c and c.D.nv==nv then D3.vb,D3.vi=c.D.vb,c.D.vi end
+local p,n,ip,iq=D3.p,D3.n,I.p,I.n
+local lo,hi,rr,zs=math.huge,-math.huge,0,0
+for i=0,nv-1 do
+local o=i*3
+local x,y,z=ip[o],ip[o+1],ip[o+2]
+local a,b,e=Q[1]*x+Q[2]*y+Q[3]*z+Q[10],Q[4]*x+Q[5]*y+Q[6]*z+Q[11],Q[7]*x+Q[8]*y+Q[9]*z+Q[12]
+p[o],p[o+1],p[o+2]=a,b,e
+x,y,z=iq[o],iq[o+1],iq[o+2]
+n[o],n[o+1],n[o+2]=N[1]*x+N[2]*y+N[3]*z,N[4]*x+N[5]*y+N[6]*z,N[7]*x+N[8]*y+N[9]*z
+lo,hi,zs=min(lo,b),max(hi,b),zs+e
+rr=max(rr,(a-S.cx)^2+(e-S.cz)^2)
+end
+D3.lo,D3.hi,D3.deep,D3.z=lo,hi,sqrt(rr)+0.01,zs/nv-S.cz
+worn3d[u]={I=I,S=S,v={unpack(v,1,10)},D=D3,at=os.clock()}
+return D3
+end
+local function sweep()
+for u,c in pairs(worn3d)do if os.clock()-c.at>3 then worn3d[u]=nil end end
+end
+local BOX=100
+local function keyOf(via,slot)return via=='box'and slot+BOX or slot end
+local all,box,mine={},{},{}
+local st={resend={},fail={},over={}}
+AC.state,AC.mine,AC.all=st,mine,all
+if C.try>=0 then C.cap=max(10,min(C.cap,C.try));C.try=-1;HH.save()end
+local function boxSlots()return max(10,min(16,floor(C.cap)))end
+AC.boxSlots=boxSlots
+local function myId()
+local ok,found,id=pcall(sampGetPlayerIdByCharHandle,PLAYER_PED)
+if ok and found and id then st.id=id end
+return st.id
+end
+local echo={}
+local function sign(slot,model)return slot*100000+(model or 99999)end
+local function emit(via,pid,slot,model,v)
+local bs=raknetNewBitStream()
+if model and via=='box'and slot>=max(10,C.slots)then
+C.try,st.tryAt=slot,os.clock()
+HH.save()
+end
+if via=='box'then raknetBitStreamWriteInt8(bs,155)end
+raknetBitStreamWriteInt16(bs,pid)
+raknetBitStreamWriteInt32(bs,slot)
+raknetBitStreamWriteBool(bs,model~=nil)
+if model then
+raknetBitStreamWriteInt32(bs,via=='box'and v[1]or model)
+raknetBitStreamWriteInt32(bs,via=='box'and model or v[1])
+for i=2,10 do raknetBitStreamWriteFloat(bs,v[i])end
+raknetBitStreamWriteInt32(bs,v[11]);raknetBitStreamWriteInt32(bs,v[12])
+end
+AC.busy=true
+echo[(via=='box'and-1 or 1)*sign(slot,model)]=os.clock()
+local ok,err
+if via=='box'then ok,err=pcall(raknetEmulPacketReceiveBitStream,220,bs)else ok,err=pcall(raknetEmulRpcReceiveBitStream,113,bs)end
+AC.busy=nil
+raknetDeleteBitStream(bs)
+if not ok then print('[HirotoHelper] аксессуары: '..tostring(err))end
+end
+local later={}
+local function incoming(via,pid,slot,model,v)
+local store=via=='box'and box or all
+store[pid]=store[pid]or{}
+local had=store[pid][slot]~=nil
+local me,at,other=pid==myId(),keyOf(via,slot),keyOf(via=='box'and'rpc'or'box',slot)
+local key=model and(isNew(model)and(via=='box'or not ptr(info(model)))and NEW+model or model)
+if model then
+if me and mine[at]and base(mine[at].id)==key and sent[mine[at].id]and same(sent[mine[at].id],v)then return end
+store[pid][slot]={model=model,v=v}
+learn(key,v,me,via,pid)
+if via=='box'and slot>=C.slots and slot<16 then C.slots=slot+1;dirty=true end
+else store[pid][slot]=nil end
+if not me then return end
+if st.hidden then return true end
+if not model then return(mine[at]or mine[other]and not had)and true or nil end
+mine[at]=nil
+if mine[other]then
+later[#later+1]={slot,mine[other].via}
+mine[other]=nil
+end
+end
+AC.incoming=incoming
+local function read(bs,via)
+local pid,slot,create=raknetBitStreamReadInt16(bs),raknetBitStreamReadInt32(bs),raknetBitStreamReadBool(bs)
+local model,v
+if create then
+local a,b=raknetBitStreamReadInt32(bs),raknetBitStreamReadInt32(bs)
+model,v=a,{b}
+if via=='box'then model,v=b,{a}end
+for i=2,10 do v[i]=raknetBitStreamReadFloat(bs)end
+v[11],v[12]=raknetBitStreamReadInt32(bs),raknetBitStreamReadInt32(bs)
+end
+if pid==st.id then
+local k=(via=='box'and-1 or 1)*sign(slot,model)
+local at=echo[k]
+if at then echo[k]=nil;if os.clock()-at<0.15 then return end end
+end
+return incoming(via,pid,slot,model,v)
+end
+pcall(addEventHandler,'onReceiveRpc',function(id,bs)
+if not bs or id~=113 and id~=138 or AC.busy then return end
+local stop=HH.safe(function()
+if id==113 then return read(bs,'rpc')end
+local pid=raknetBitStreamReadInt16(bs)
+all[pid],box[pid],counted[pid]=nil,nil,nil
+end)
+pcall(raknetBitStreamResetReadPointer,bs)
+if stop then return false end
+end)
+pcall(addEventHandler,'onReceivePacket',function(id,bs)
+if id~=220 or not bs or AC.busy then return end
+local stop=HH.safe(function()
+raknetBitStreamResetReadPointer(bs)
+raknetBitStreamIgnoreBits(bs,8)
+if raknetBitStreamReadInt8(bs)==155 then return read(bs,'box')end
+end)
+pcall(raknetBitStreamResetReadPointer,bs)
+if stop then return false end
+end)
+local function viaOf(key)return AC.via[base(key)]or base(key)>=NEW and(AC.newVia or'box')or'rpc'end
+local function put(pid,at,key,v)
+mine[at]={id=key,via=viaOf(key),slot=at%BOX}
+sent[key]={unpack(v,1,12)}
+emit(mine[at].via,pid,at%BOX,raw(key),v)
+end
+local function take(pid,at)
+local o=mine[at]
+if not o then return end
+mine[at]=nil
+emit(o.via,pid,o.slot)
+end
+local function place(pid,via)
+local a,b=all[pid]or{},box[pid]or{}
+local function free(v,n)return not mine[keyOf(v,n)]and(st.hidden or not(v=='box'and b or a)[n])end
+local known,cap=min(boxSlots(),max(10,C.slots)),boxSlots()
+if via=='box'then for n=known-1,10,-1 do if free('box',n)then return n+BOX end end end
+for i=9,0,-1 do
+local n=i>=2 and i-2 or i+8
+if free('rpc',n)and free('box',n)then return keyOf(via,n)end
+end
+if via=='box'and known==10 and cap>10 and free('box',10)then return 10+BOX end
+for i=9,0,-1 do
+local n=i>=2 and i-2 or i+8
+if free(via,n)then return keyOf(via,n)end
+end
+if via=='box'then for n=known,cap-1 do if free('box',n)then return n+BOX end end end
+end
+function AC.fits(list)
+local n={box=0,rpc=0}
+for _,u in ipairs(AC.units(list))do local v=viaOf(u);n[v]=n[v]+1 end
+return n.rpc<=10 and n.box<=boxSlots()
+end
+local function fpsHides()
+local f,E=HH.featById.fpsup,HH.FPS.env
+return f and f.enabled[0]and E and E.acsMine and E.acsMine[0]or false
+end
+local function showReal(pid,slot)
+if fpsHides()then return end
+local a,b=all[pid]and all[pid][slot],box[pid]and box[pid][slot]
+if a then emit('rpc',pid,slot,a.model,a.v)end
+if b then emit('box',pid,slot,b.model,b.v)end
+end
+local function hideReal(on)
+local pid=st.id
+st.hidden=on
+for via,store in pairs({rpc=all,box=box})do
+for slot in pairs(store[pid]or{})do
+if on then if not mine[keyOf(via,slot)]then emit(via,pid,slot)end
+else take(pid,slot);take(pid,slot+BOX)end
+end
+end
+if not on then for s=0,15 do showReal(pid,s)end end
+end
+function AC.isWorn(id)for _,w in ipairs(cfg.worn)do if w==id then return true end end return false end
+local function changed()AC.touch();st.over,st.fail,st.failAt={},{},nil end
+function AC.remove(id)
+for i=#cfg.worn,1,-1 do if cfg.worn[i]==id then table.remove(cfg.worn,i)end end
+changed()
+end
+function AC.clear()cfg.worn={};changed()end
+local ONE={glasses=true,mask=true,hat=true,helmet=true,hair=true,vest=true,scarf=true,halo=true}
+function AC.with(id)
+local it,o=AC.byId[id],{}
+for _,w in ipairs(cfg.worn)do
+local q=AC.byId[w]
+local swap=w==id or q and it and q.kind==it.kind and(ONE[it.kind]or it.kind=='foot'and(it.pair or q.pair or q.side==it.side))
+if not swap then o[#o+1]=w end
+end
+o[#o+1]=id
+return o
+end
+function AC.wear(id)
+if AC.isWorn(id)or not AC.byId[id]then return end
+local o=AC.with(id)
+if not AC.fits(o)then HH.toast('Аксессуары','Больше вещей на персонажа не поместится. Сними что-нибудь.','warn',6);return end
+cfg.worn=o
+changed()
+return true
+end
+function AC.putOn(list)
+local o,had,miss={},{},0
+for _,id in ipairs(list)do
+if not had[id]and AC.byId[id]then
+had[id]=true
+o[#o+1]=id
+if not AC.fits(o)then o[#o]=nil;miss=miss+1 end
+end
+end
+cfg.worn=o
+changed()
+return miss
+end
+local asked={}
+local function unask(id)if asked[id]then asked[id]=nil;pcall(done,id)end end
+local function fail(u,why,now)st.fail[u]=why;st.failAt=st.failAt or now end
+function AC.rival()
+if os.clock()<(AC.rivalAt or 0)then return AC.rivalOn end
+AC.rivalAt,AC.rivalOn=os.clock()+2,HH.loaded('VisualAccessories')
+return AC.rivalOn
+end
+local function dress()
+local now=os.clock()
+if sampGetGamestate()~=3 then
+if st.online then
+st.online,st.id,st.hidden,st.key=false,nil,nil,nil
+for _,t in ipairs({all,box,mine})do for k in pairs(t)do t[k]=nil end end
+end
+st.was=true
+return
+end
+if not doesCharExist(PLAYER_PED)or not sampIsLocalPlayerSpawned()or isCharDead(PLAYER_PED)then st.key=nil;return end
+if not st.online then
+st.online=true
+if st.was and not C.auto then AC.clear()end
+st.was=nil
+end
+local pid=myId()
+if not pid or AC.rival()then return end
+local key=getCharPointer(PLAYER_PED)..' '..getCharModel(PLAYER_PED)
+if key~=st.key then
+local first=st.key==nil
+st.key,st.redo=key,{now+0.6,first and now+2.5 or nil}
+st.from=max(st.from or 0,now+0.6)
+end
+if st.redo and st.redo[1]and now>=st.redo[1]then
+table.remove(st.redo,1)
+for at in pairs(mine)do st.resend[at]=true end
+if st.hidden then
+for slot in pairs(all[pid]or{})do if not mine[slot]then emit('rpc',pid,slot)end end
+for slot in pairs(box[pid]or{})do if not mine[slot+BOX]then emit('box',pid,slot)end end
+end
+end
+if now<(st.from or 0)or not AC.ready then return end
+while later[1]do
+local o=table.remove(later,1)
+emit(o[2],pid,o[1])
+if not st.hidden then showReal(pid,o[1])end
+end
+local want,units={},AC.units(cfg.worn)
+for _,u in ipairs(units)do want[u]=true end
+for id in pairs(asked)do if not want[id]then unask(id)end end
+if st.failAt and now-st.failAt>20 then st.failAt,st.fail=nil,{}end
+if C.try>=0 and now-(st.tryAt or 0)>3 then
+C.slots,C.try=max(C.slots,C.try+1),-1
+dirty=true
+end
+for at,o in pairs(mine)do
+if not want[o.id]then
+st.resend[at]=nil
+take(pid,at)
+if not st.hidden then showReal(pid,o.slot)end
+else want[o.id]=nil end
+end
+local hide=(C.hide or fpsHides())and#cfg.worn>0
+if hide~=(st.hidden or false)then
+hideReal(hide)
+if not hide then return end
+end
+for slot in pairs(st.resend)do
+local u=mine[slot]and mine[slot].id
+st.resend[slot]=nil
+local v=u and AC.unit(u)
+if v then
+local t=os.clock()
+put(pid,slot,u,v)
+st.cost=lerp(st.cost or 0.002,os.clock()-t,0.3)
+end
+end
+for _,u in ipairs(units)do
+local id=real(u)
+if want[u]and not st.fail[u]then
+if not valid(id)then fail(u,'нет в игре',now)
+elseif not loaded(id)then
+if not asked[id]then asked[id]=now;st.askAt=now;ask(id)
+elseif now-asked[id]>10 then unask(id);fail(u,'не загрузился',now)
+elseif now-st.askAt>1 then st.askAt=now;ask(id)end
+else
+local slot=place(pid,viaOf(u))
+if slot then
+local v=AC.unit(u)
+st.over[u]=nil
+if v then put(pid,slot,u,v)else fail(u,'не читается',now)end
+unask(id)
+return
+end
+st.over[u]=true
+end
+end
+end
+end
+function AC.refresh(id)
+for slot,o in pairs(mine)do if real(o.id)==id then st.resend[slot]=true end end
+end
+function AC.trouble(id)
+if st.fail[id]then return st.fail[id]end
+if st.over[id]or st.over[id+TW]then return'нет места'end
+end
+function AC.tick(open)
+if not AC.ready and not AC.err and(open or#cfg.worn>0)then
+AC.scanJob=AC.scanJob or coroutine.create(scan)
+local clock=HH.hpc or os.clock
+local till=clock()+0.001
+while clock()<till do
+local ok,err=coroutine.resume(AC.scanJob)
+if not ok then AC.err=tostring(err);print('[HirotoHelper] список аксессуаров: '..AC.err);break end
+if coroutine.status(AC.scanJob)=='dead'then
+if not AC.ready then AC.err='модели не найдены'end
+break
+end
+end
+end
+fetchTick()
+if open or#cfg.worn>0 then AC.fetchNames()end
+P.tick(open)
+sweep()
+if AC.seenDirty and os.clock()-AC.seenDirty>120 then AC.saveSeen()end
+dress()
+end
+function AC.off()
+P.tick(false)
+if st.online and st.id then
+for at in pairs(mine)do take(st.id,at)end
+if st.hidden then hideReal(false)end
+end
+for id in pairs(asked)do unask(id)end
+if AC.seenDirty then AC.saveSeen()end
+if C.try>=0 then C.try=-1;HH.save()end
+end
+AC.SETS={}
+for _,s in ipairs({
+{'Чёрный мечник',3306,'3306 3291 3294 3313 3303 3297 3310 3419 3288 3300'},
+{'Друид',3334,'3334 3328 3316 3319 3325 3322 3337 3331 3422 3340'},
+{'Лич',3522,'3522 3499 3516 3519 3490 3496 3505 3544 3487 3484'},
+{'Ведьма',3508,'3508 3528 3481 3534 3502 3531 3542 3493 3513'},
+{'Медведь',3639,'3639 3650 3636 3633 3642 3645 3630 3656 3704 3653'},
+{'Фрирен',3665,'3677 3665 3671 3709 3674 3703 3706 3705 3668 3680'},
+{'Прошлая эпоха',3751,'3751 3764 3767 3757 3823 3760 3748 3754 3822 3743'},
+{'Death Match',3782,'3782 3779 3788 3770 3785 3791 3776 3773 3829 3832'},
+{'Triple War',3815,'3815 3812 3797 3794 3800 3803 3842 3806 3826 3809'},
+{'Масоны',3955,'3955 3962 3960 3959 3958 3963 3961 3956 4021 3957'},
+{'Devil Company',3990,'3990 4025 3969 4024 3972 3986 3966 3977 4027 3983 3980'},
+{'Всадник',4490,'4490 4498 4505 4516 4515 4493 4511 4517 15294 4514'},
+{'Белый панк',4551,'4551 4569 4563 4560 4554 4575 4572 4566 4579 4557'},
+{'Чёрный панк',4522,'4522 4540 4534 4531 4525 4546 4543 4537 4577 4528'},
+})do
+local l={}
+for n in s[3]:gmatch('%d+')do l[#l+1]=tonumber(n)==15294 and 15294 or NEW+tonumber(n)end
+AC.SETS[#AC.SETS+1]={name=s[1],hero=NEW+s[2],ids=l}
+end
+loadSeen()
+end
+HH.AC.setup()
+HH.LOOK={page=1,yaw=-0.38,goal=nil,zoom=1}
+function HH.LOOK.setup()
+local LK,SK,AC=HH.LOOK,HH.SK,HH.AC
+local L,cfg,C,SC,A=SK.lib,AC.cfg,AC.ini,SK.cfg,SK.state
+local floor,abs,max,min,cos,sin,pi=math.floor,math.abs,math.max,math.min,math.cos,math.sin,math.pi
+local fit,shine,star,wheel=L.fit,L.shine,L.star,L.wheel
+local FLAGS=imgui.WindowFlags.NoInputs+imgui.WindowFlags.NoScrollbar+imgui.WindowFlags.NoScrollWithMouse+imgui.WindowFlags.NoSavedSettings
+local GOLD={1,0.80,0.30}
+local WHEEL={{1,0.3,0.3},{1,0.85,0.3},{0.35,0.9,0.4},{0.3,0.9,0.95},{0.4,0.5,1},{0.95,0.45,0.95}}
+local U={tab=1,q='',set=nil,mine=nil}
+AC.ui=U
+local function centered(dl,x,y,w,s)
+s=fit(s,w)
+dl:AddText(V2(x+(w-imgui.CalcTextSize(s).x)/2,y),u32(T.dim),s)
+end
+local function tabs(names,cur,w,h,id)
+local gp,sum,res=D(6),0,cur
+for _,name in ipairs(names)do sum=sum+imgui.CalcTextSize(name).x end
+local pad=(w-gp*(#names-1)-sum)/#names
+for i,name in ipairs(names)do
+if Button(name,floor(imgui.CalcTextSize(name).x+pad),h,cur==i and'primary'or'secondary',id..i)then res=i end
+if i<#names then imgui.SameLine(0,gp)end
+end
+return res
+end
+local bufs={}
+local function search(id,w,hint,size)
+bufs[id]=bufs[id]or imgui.new.char[size or 64]()
+local b=bufs[id]
+local ch=HH.input(id,b,(size or 64)-1,w)
+if b[0]==0 then
+local p,q=imgui.GetItemRectMin(),imgui.GetItemRectMax()
+local ts=imgui.CalcTextSize(hint)
+imgui.GetWindowDrawList():AddText(V2(p.x+D(11),(p.y+q.y-ts.y)/2),u32(T.dim,0.7),fit(hint,q.x-p.x-D(18)))
+end
+return ch,b
+end
+local function tile(o,x,y,w,h)
+imgui.SetCursorScreenPos(V2(x,y))
+local click=imgui.InvisibleButton('##'..o.id,V2(w,h))
+local hov,io=imgui.IsItemHovered(),imgui.GetIO()
+local sr,sx,sy=D(13),x+w-D(16),y+D(16)
+local onStar=o.fav~=nil and hov and abs(io.MousePos.x-sx)<sr and abs(io.MousePos.y-sy)<sr
+if fit(o.title,w-D(o.gold and 36 or 18))~=o.title then hoverFx(o.title)end
+local act
+if click then
+if onStar then act='fav'
+else
+act='pick'
+if LK.last==o.id and os.clock()-LK.lastAt<0.35 then act='double'end
+LK.last,LK.lastAt=act=='pick'and o.id or nil,os.clock()
+end
+end
+local hv=animate('lh'..o.id,hov and 1 or 0,14)
+local sl=animate('ls'..o.id,o.sel and 1 or 0,14)
 imgui.SetCursorScreenPos(V2(x,y))
 imgui.PushStyleVarVec2(imgui.StyleVar.WindowPadding,V2(0,0))
-imgui.BeginChild('##skc'..it.id,V2(w,h),false,FLAGS)
+imgui.BeginChild('##c'..o.id,V2(w,h),false,FLAGS)
 imgui.PopStyleVar()
-local dl,r=imgui.GetWindowDrawList(),rad()
+local dl,r,cap=imgui.GetWindowDrawList(),rad(),D(41)
 local a,b=V2(x+1,y+1),V2(x+w-1,y+h-1)
 dl:AddRectFilled(a,b,u32(lerpColor(T.card,T.accent,0.06+0.10*hv+0.14*sl)),r)
-shine(dl,a,b,h*0.75,D(26),0.12+0.16*hv)
-local cap=D(U.small and 43 or 38)
-local m=SK.want(it.id)
-if m.M then
-local k=min(1,(os.clock()-m.born)*5)
+shine(dl,a,b,h*0.75,D(24),0.12+0.16*hv)
+if o.gold then shine(dl,a,b,h*0.6,D(30),0.10+0.14*hv,GOLD)end
 dl:PushClipRect(V2(a.x+1,a.y+1),V2(b.x-1,b.y-cap),true)
-local ih=(h-cap)*(1+0.04*hv)
-local M,top=m.M,y+D(3)-(ih-h+cap)*0.2
-local H=M.hi-M.lo
-if not(m.rt and m.rt.tex)then m.rt=shot(M,-0.38,M.hi+H*0.035,H*0.44,(w+D(6))*2,(h-cap)*2)end
-if m.rt then picture(dl,m.rt,x+w/2,top,ih,floor(255*k))
-else
-m.F=m.F or bake(M,-0.38,M.hi+H*0.035,H*0.44,H*0.42)
-draw(dl,M,m.F,x+w/2,top,ih,floor(255*k))
-end
+o.pic(dl,x,y,w,h-cap,hv)
 dl:PopClipRect()
-elseif m.bad then
-local s='нет картинки'
-local ts=imgui.CalcTextSize(s)
-dl:AddText(V2(x+(w-ts.x)/2,y+(h-cap-ts.y)/2),u32(T.dim),s)
-else wheel(dl,x+w/2,y+(h-cap)/2,D(13))end
 dl:AddRectFilled(V2(a.x,b.y-cap),b,u32(T.bg,0.72),r,12)
-local num=tostring(it.id)
-pushFont(fonts.h);dl:AddText(V2(x+D(9),b.y-cap+D(2)),u32(T.text),num);popFont(fonts.h)
-if worn then
-local s='надет'
-local ts=imgui.CalcTextSize(s)
-dl:AddText(V2(b.x-ts.x-D(9),b.y-cap+D(4)),u32(T.accent2),s)
+dl:AddText(V2(x+D(9),b.y-cap+D(3)),u32(T.text),fit(o.title,w-D(o.gold and 36 or 18)))
+if o.gold then star(dl,b.x-D(14),b.y-cap+D(12),D(6),u32(GOLD,0.95),true)end
+local badge=o.worn and'надет'or o.badge
+local bw=badge and imgui.CalcTextSize(badge).x+D(8)or 0
+dl:AddText(V2(x+D(9),b.y-D(19)),u32(T.dim),fit(o.sub,w-D(18)-bw))
+if badge then dl:AddText(V2(b.x-bw-D(1),b.y-D(19)),u32(o.worn and T.accent2 or{1,0.70,0.35},o.worn and 1 or 0.85),badge)end
+if o.fav or o.fav~=nil and hv>0.05 then
+star(dl,sx,sy,D(8),u32(o.fav and{1,0.80,0.30}or onStar and WHITE or T.dim,o.fav and 1 or hv),o.fav)
 end
-dl:AddText(V2(x+D(9),b.y-D(U.small and 20 or 18)),u32(T.dim),fit(it.name,w-D(18)))
-if fav[it.id]or hv>0.05 then
-star(dl,sx,sy,D(8),u32(fav[it.id]and{1,0.80,0.30}or onStar and WHITE or T.dim,fav[it.id]and 1 or hv),fav[it.id])
-end
-dl:AddRect(a,b,u32(worn and T.accent2 or lerpColor(T.accent,T.accent2,0.5),worn and 0.95 or 0.18+0.35*hv+0.6*sl),r,RC_ALL,worn and 2 or 1+sl)
+dl:AddRect(a,b,u32(o.worn and T.accent2 or o.gold and lerpColor(GOLD,T.accent2,sl)or lerpColor(T.accent,T.accent2,0.5),o.worn and 0.95 or 0.18+0.35*hv+0.6*sl),r,RC_ALL,o.worn and 2 or 1+sl)
 imgui.EndChild()
+return act
 end
-local function grid(w,h)
-local rows=filter()
-imgui.BeginChild('##skgrid',V2(w,h),false)
-if U.top then imgui.SetScrollY(0);U.top=nil end
+local function grid(key,rows,w,h,cw,ratio,empty,make,hit)
+imgui.BeginChild('##g'..key,V2(w,h),false)
+if LK.top then imgui.SetScrollY(0);LK.top=nil end
 local p0,gp=imgui.GetCursorScreenPos(),D(10)
-local inner=w-D(14)
-local cols=max(2,floor((inner+gp)/(D(U.small and 112 or 136)+gp)))
+local inner=w-D(12)
+local cols=max(2,floor((inner+gp)/(cw+gp)))
 local tw=floor((inner-gp*(cols-1))/cols)
-local th=floor(tw*1.12)+D(22)
-if U.small then th=min(th+D(6),max(D(130),floor((h-gp)/2)))end
-local lines=math.ceil(#rows/cols)
-local y0=imgui.GetScrollY()
-if#rows==0 then
-local s=not SK.ready and(SK.err and'Список скинов не собрался, пришли moonloader.log'or'Собираю список скинов...')or U.tab==5 and U.q==''and'Нажми на звёздочку у скина, и он появится здесь'or'Ничего не нашлось'
-local ts=imgui.CalcTextSize(s)
-imgui.GetWindowDrawList():AddText(V2(p0.x+(w-ts.x)/2,p0.y+h*0.4),u32(T.dim),s)
-end
+local th=floor(tw*ratio)+D(41)
+local lines,y0=math.ceil(#rows/cols),imgui.GetScrollY()
+if#rows==0 then centered(imgui.GetWindowDrawList(),p0.x,p0.y+h*0.4,inner,empty)end
 for line=max(0,floor(y0/(th+gp))),min(lines-1,floor((y0+h)/(th+gp)))do
 for c=0,cols-1 do
 local it=rows[line*cols+c+1]
-if it then tile(it,p0.x+c*(tw+gp),p0.y+line*(th+gp),tw,th)end
+if it then
+local act=tile(make(it),p0.x+c*(tw+gp),p0.y+line*(th+gp),tw,th)
+if act then hit(it,act)end
+end
 end
 end
 imgui.SetCursorScreenPos(p0)
 imgui.Dummy(V2(inner,max(1,lines*(th+gp)-gp)))
 imgui.EndChild()
 end
+local function skinId()
+local id=LK.page==1 and SK.ui.sel or SC.skin>=0 and SC.skin or A.base
+if not id and doesCharExist(PLAYER_PED)then id=getCharModel(PLAYER_PED)end
+return id
+end
+local function dressed()
+if LK.page==2 and U.sel then return AC.isWorn(U.sel)and cfg.worn or AC.with(U.sel),U.sel end
+if LK.page==3 and U.set then return AC.SETS[U.set].ids end
+if LK.page==4 and U.mine and cfg.sets[U.mine]then return cfg.sets[U.mine].ids end
+return cfg.worn
+end
+local function look(back)
+LK.goal,LK.spin=back and pi-0.45 or-0.38,os.clock()+4
+LK.zoom,LK.cy=1,nil
+end
+LK.look=look
+local function preview(dl,p,w,h)
+shine(dl,V2(p.x,p.y+1),V2(p.x+w,p.y+h),h*0.8,D(40),0.18)
+imgui.SetCursorScreenPos(p)
+imgui.InvisibleButton('##skbig',V2(w,h))
+local io,hov,now=imgui.GetIO(),imgui.IsItemHovered(),os.clock()
+local id=skinId()
+local m=id and SK.want(id)
+if m and m.bad then m=SK.want(7)end
+local S=m and m.M
+if not S then
+if m and not m.bad then wheel(dl,p.x+w/2,p.y+h/2,D(18))else centered(dl,p.x,p.y+h/2,w,'Зайди на сервер, чтобы увидеть персонажа')end
+return
+end
+local list,focus=dressed()
+local with,wait,F={},0,nil
+local hi,lo,deep=S.hi,S.lo,0
+for _,u in ipairs(AC.units(list))do
+local d3,bad=AC.onBody(u,S)
+if d3 then
+with[#with+1]=d3
+hi,lo,deep=max(hi,d3.hi),min(lo,d3.lo),max(deep,d3.deep)
+if u==focus then F=d3 end
+elseif not bad then wait=wait+1 end
+end
+local H=S.hi-S.lo
+local full=min(H*1.75,max((hi-lo)*1.07,deep*2*h/w*0.92,H*1.07))
+local size,mid=full,(min(hi,S.hi+H*0.6)+max(lo,S.lo-H*0.1))/2
+if F and LK.page==2 and not LK.wide then
+size=min(full,max((F.hi-F.lo)*2.4,H*0.62))
+mid=min(S.hi+H*0.06+(F.hi>S.hi and F.hi-S.hi or 0)-size/2,max(S.lo-H*0.03+size/2,(F.hi+F.lo)/2))
+if LK.faced~=focus then LK.faced=focus;LK.goal,LK.spin=F.z<-0.06 and pi-0.45 or-0.38,now+4 end
+end
+if hov and io.MouseWheel~=0 then
+local k=LK.zoom
+LK.zoom=clamp(k*(io.MouseWheel>0 and 1.15 or 1/1.15),1,4)
+local y=0.5-(io.MousePos.y-p.y)/h
+LK.cy=(LK.cy or 0)+y*size/k-y*size/LK.zoom
+end
+if LK.zoom<=1.001 then LK.cy=nil end
+if imgui.IsItemActive()then
+LK.yaw,LK.goal,LK.spin=LK.yaw+io.MouseDelta.x*0.012,nil,now+3
+if LK.zoom>1 then LK.cy=clamp((LK.cy or 0)+io.MouseDelta.y/h*size/LK.zoom,-full/2,full/2)end
+elseif LK.goal then
+local d=(LK.goal-LK.yaw+pi)%(2*pi)-pi
+LK.yaw=HH.animOn()and LK.yaw+d*min(1,frameDt*7)or LK.goal
+if abs(d)<0.01 then LK.goal=nil end
+elseif HH.animOn()and now>(LK.spin or 0)then LK.yaw=LK.yaw+min(0.05,io.DeltaTime)*0.5 end
+local k=HH.animOn()and LK.size and min(1,frameDt*9)or 1
+LK.size,LK.mid=lerp(LK.size or size,size,k),lerp(LK.mid or mid,mid,k)
+local sz=LK.size/LK.zoom
+local top=LK.mid+(LK.cy or 0)+sz/2
+LK.rt=L.shot(S,LK.yaw,top,sz,w*2,h*2,LK.rt,#with>0 and with or nil)
+local gpu=LK.rt and LK.rt.tex
+dl:PushClipRect(p,V2(p.x+w,p.y+h),true)
+local cx,cy,e=p.x+w/2,p.y+(top-S.lo)/sz*h,H*0.36/sz*h
+for i=1,5 do
+local q=e*i/5
+for j=0,23 do dl:PathLineTo(V2(cx+cos(j/12*pi)*q,cy+sin(j/12*pi)*q*0.22))end
+dl:PathFillConvex(u32(T.accent,0.05))
+end
+local al=floor(255*min(1,(now-m.born)*5)*curAlpha)
+if gpu then L.picture(dl,LK.rt,cx,p.y,h,al)
+else
+LK.F=L.bake(S,LK.yaw,top,sz,sz*w/h,LK.F)
+L.draw(dl,S,LK.F,cx,p.y,h,al)
+end
+dl:PopClipRect()
+if wait>0 then wheel(dl,p.x+w-D(20),p.y+D(20),D(9))end
+if hov and LK.zoom<=1 then centered(dl,p.x,p.y+h-D(20),w,'Мышь крутит, колесо приближает')end
+end
+local pt={}
+local function row(label,key,x,y,w)
+imgui.GetWindowDrawList():AddText(V2(x,y+(tgH()-imgui.GetTextLineHeight())/2),u32(T.text),fit(label,w-tgW()-D(8)))
+imgui.SetCursorScreenPos(V2(x+w-tgW(),y))
+pt[key]=pt[key]or imgui.new.bool(false)
+pt[key][0]=C[key]
+if Toggle('ac'..key,pt[key])then C[key]=pt[key][0];dirty=true end
+end
+local HOW={server={'Место как на сервере',GREEN},own={'Место настроено тобой',GREEN},list={'Место проверенное',{0.55,0.85,1}},
+calc={'Место рассчитано по модели',{0.55,0.85,1}},guess={'Место примерное',{1,0.78,0.35}}}
+local function putSet(list,name)
+local miss=AC.putOn(list)
+if miss>0 then HH.toast('Аксессуары','Сет «'..name..'»: не поместилось вещей '..miss..'.','warn',8)
+elseif not C.hide and next(AC.all[AC.state.id]or{})then HH.toast('Аксессуары','Свои настоящие вещи тоже видно. Чтобы остался только сет, включи «Скрывать настоящие».','info',7)end
+end
+local function sameSet(l)
+if#cfg.worn==0 then return false end
+local n=0
+for _,id in ipairs(l)do if AC.isWorn(id)then n=n+1 end end
+return n==#cfg.worn and n>=min(#l,#cfg.worn)and n>#l/2
+end
 local function side(w,h)
 local p,dl,r=imgui.GetCursorScreenPos(),imgui.GetWindowDrawList(),rad()
-local id=U.sel or C.skin>=0 and C.skin or A.base
-local it=id and SK.byId[id]
-local bt=D(U.small and 30 or 34)
-local bh=D(58)+bt*2+D(U.small and 4 or 8)
-local ph=h-bh
+local page,bt=LK.page,D(34)
+local ph=h-(page==1 and D(64)+bt*2 or D(120)+bt)
 dl:AddRectFilled(p,V2(p.x+w,p.y+h),u32(T.card,0.9),r)
-shine(dl,V2(p.x,p.y+1),V2(p.x+w,p.y+h),ph*0.8,D(40),0.18)
-imgui.InvisibleButton('##skbig',V2(w,ph))
-local io=imgui.GetIO()
-if imgui.IsItemActive()then U.yaw,U.spin=U.yaw+io.MouseDelta.x*0.012,os.clock()+3
-elseif HH.animOn()and os.clock()>(U.spin or 0)then U.yaw=U.yaw+min(0.05,io.DeltaTime)*0.6 end
-if it then
-local m=SK.want(id)
-if m.M then
-local M=m.M
-local H=M.hi-M.lo
-U.rt=shot(M,U.yaw,M.hi+H*0.04,H*1.07,w*2,ph*2,U.rt)
-if not(U.rt and U.rt.tex)then U.F=bake(M,U.yaw,M.hi+H*0.04,H*1.07,H*1.07*w/ph,U.F)end
-dl:PushClipRect(p,V2(p.x+w,p.y+ph),true)
-local cx,cy=p.x+w/2,p.y+ph*0.965
-for i=1,5 do
-local q=D(16)*i
-local n,px,py=28,{},{}
-for k=0,n do px[k],py[k]=cx+cos(k/n*2*math.pi)*q,cy+sin(k/n*2*math.pi)*q*0.22 end
-for k=0,n-1 do dl:AddTriangleFilled(V2(cx,cy),V2(px[k],py[k]),V2(px[k+1],py[k+1]),u32(T.accent,0.05))end
+preview(dl,p,w,ph)
+local x,y,iw=p.x+D(14),p.y+ph+D(6),w-D(28)
+local function head(title,sub,col)
+pushFont(fonts.h);dl:AddText(V2(x,y),u32(T.text),fit(title,iw));popFont(fonts.h)
+dl:AddText(V2(x,y+D(23)),u32(col or T.dim),fit(sub,iw))
+y=y+D(45)
 end
-local al=floor(255*min(1,(os.clock()-m.born)*5))
-if U.rt and U.rt.tex then picture(dl,U.rt,cx,p.y,ph,al)else draw(dl,M,U.F,cx,p.y,ph,al)end
-dl:PopClipRect()
-elseif m.bad then
-local s='Модель не показать'
-local ts=imgui.CalcTextSize(s)
-dl:AddText(V2(p.x+(w-ts.x)/2,p.y+ph/2),u32(T.dim),s)
-else wheel(dl,p.x+w/2,p.y+ph/2,D(18))end
-local y=p.y+ph+D(4)
-pushFont(fonts.h)
-dl:AddText(V2(p.x+D(14),y),u32(T.text),'Скин '..id)
-popFont(fonts.h)
-dl:AddText(V2(p.x+D(14),y+D(22)),u32(T.dim),fit(id==A.base and it.name..', твой настоящий'or it.name,w-D(28)))
-imgui.SetCursorScreenPos(V2(p.x+D(12),y+D(44)))
-if id==A.base and C.skin<0 then Button('Это твой скин',w-D(24),bt,'secondary','skwear')
-elseif id==C.skin then Button('Надет',w-D(24),bt,'secondary','skwear')
-elseif Button('Надеть',w-D(24),bt,'primary','skwear')then if id==A.base then SK.reset()else SK.wear(id)end end
-imgui.SetCursorScreenPos(V2(p.x+D(12),y+D(44)+bt+D(6)))
-if C.skin>=0 then
-if Button('Вернуть свой',w-D(24),bt,'secondary','skback')then SK.reset();U.sel=A.base end
-elseif Button(fav[id]and'Убрать из избранного'or'В избранное',w-D(24),bt,'secondary','skfav')then SK.favToggle(id)end
+local half=floor((iw-D(8))/2)
+local function pair(a,ka,ida,b,kb,idb)
+imgui.SetCursorScreenPos(V2(x,y))
+local one=Button(a,half,bt,ka,ida)
+imgui.SetCursorScreenPos(V2(x+iw-half,y))
+local two=Button(b,half,bt,kb,idb)
+y=y+bt+D(8)
+return one,two
+end
+if page==1 then
+local id=SK.ui.sel or SC.skin>=0 and SC.skin or A.base
+local it=id and SK.byId[id]
+if it then
+head(it.name,'Скин '..id..(id==A.base and', твой настоящий'or''))
+local worn=id==SC.skin or SC.skin<0 and id==A.base
+imgui.SetCursorScreenPos(V2(x,y))
+if Button(worn and(id==A.base and'Это твой скин'or'Надет')or'Надеть',iw,bt,worn and'secondary'or'primary','skwear')and not worn then
+if id==A.base then SK.reset()else SK.wear(id)end
+end
+imgui.SetCursorScreenPos(V2(x,y+bt+D(8)))
+if SC.skin>=0 then
+if Button('Вернуть свой',iw,bt,'secondary','skback')then SK.reset();SK.ui.sel=A.base end
+elseif Button(SK.isFav(id)and'Убрать из избранного'or'В избранное',iw,bt,'secondary','skfav')then SK.favToggle(id)end
+else centered(dl,p.x,y+D(20),w,'Выбери скин слева')end
 else
-local s='Выбери скин слева'
-local ts=imgui.CalcTextSize(s)
-dl:AddText(V2(p.x+(w-ts.x)/2,p.y+ph/2),u32(T.dim),s)
+local set=page==3 and U.set and AC.SETS[U.set]or page==4 and U.mine and cfg.sets[U.mine]
+if page==2 and U.sel and AC.item(U.sel)then
+local id,it=U.sel,AC.item(U.sel)
+local how=HOW[select(2,AC.place(id))]
+head(it.name,AC.trouble(id)and AC.isWorn(id)and'Не видно: '..AC.trouble(id)or how[1],AC.isWorn(id)and AC.trouble(id)and{1,0.55,0.45}or how[2])
+local worn=AC.isWorn(id)
+local full,cx0=iw,x+iw-bt
+iw=iw-bt-D(8);half=floor((iw-D(8))/2)
+local yy=y
+local a,b=pair(worn and'Снять'or'Надеть',worn and'secondary'or'primary',worn and'acoff'or'acon','Поправить','secondary','acedit')
+iw=full
+if a then if worn then AC.remove(id)else AC.wear(id)end end
+if b then LK.editStart(id)end
+imgui.SetCursorScreenPos(V2(cx0,yy))
+if Button('',bt,bt,'secondary','accol')then LK.paintStart(id)end
+hoverFx('Перекрасить')
+local c,q,mx,my=AC.color(id),D(9),cx0+bt/2,yy+bt/2
+if c and c[1]~=0 then dl:AddCircleFilled(V2(mx,my),q,bit.band(c[1],0xFFFFFF)+0xFF000000,24)
+else
+for k=0,5 do
+dl:PathLineTo(V2(mx,my));dl:PathArcTo(V2(mx,my),q,k/3*pi,(k+1.06)/3*pi,6)
+dl:PathFillConvex(u32(WHEEL[k+1]))
+end
+end
+dl:AddCircle(V2(mx,my),q,u32(WHITE,0.7),24,1)
+elseif set then
+head(set.name,'Вещей в сете: '..#set.ids)
+local on=sameSet(set.ids)
+local a,b=pair(on and'Надет'or'Надеть сет',on and'secondary'or'primary','acsetwear','Снять всё','secondary','acall')
+if a and not on then putSet(set.ids,set.name)end
+if b then AC.clear()end
+else
+head(#cfg.worn>0 and'На тебе вещей: '..#cfg.worn or'Пока ничего не надето',page==2 and'Выбери вещь слева'or'Выбери сет слева')
+if#cfg.worn>0 then
+imgui.SetCursorScreenPos(V2(x,y))
+if Button('Снять всё',iw,bt,'secondary','acall')then AC.clear()end
+end
+y=y+bt+D(8)
+end
+row('Скрывать настоящие','hide',x,y,iw)
+row('Надевать после входа','auto',x,y+D(29),iw)
 end
 dl:AddRect(p,V2(p.x+w,p.y+h),u32(lerpColor(T.accent,T.accent2,0.5),0.25),r,RC_ALL,1)
 end
-function SK.draw(w,h)
-local p=imgui.GetCursorScreenPos()
-local narrow,gp,fh=w<D(800),D(12),D(34)
-local sw=narrow and D(196)or D(232)
-local lw=w-sw-gp
-local iw=narrow and sw or D(210)
-U.small=narrow
-imgui.SetCursorScreenPos(narrow and V2(p.x+lw+gp,p.y)or p)
-SK.input('##skq',iw,narrow and'Номер или имя'or'Номер или название',function(s)U.q=s end)
-imgui.SetCursorScreenPos(narrow and p or V2(p.x+iw+gp,p.y))
-U.tab=SK.tabs(TABS,U.tab,narrow and lw or lw-iw-gp,fh)
-imgui.SetCursorScreenPos(V2(p.x,p.y+fh+gp))
-grid(lw,h-fh-gp-D(24))
-local s=SK.ready and'Скинов: '..#filter()..(narrow and'. Двойной щелчок - надеть, видишь только ты.'or'. Двойной щелчок - надеть. Скин видишь только ты, бег и походка остаются от твоего.')or''
-if C.skin>=0 and A.base and isCharInAnyCar(PLAYER_PED)and getCharModel(PLAYER_PED)~=C.skin then s='Скин сменится, когда выйдешь из машины.'end
-if SK.rival and SK.rival()then s='Работает отдельный SkinChanger.lua. Удали его из папки moonloader.'end
-s=fit(s,lw)
-imgui.GetWindowDrawList():AddText(V2(p.x,p.y+h-D(17)),u32(T.dim),s)
-imgui.SetCursorScreenPos(V2(p.x+lw+gp,p.y+(narrow and fh+gp or 0)))
-side(sw,narrow and h-fh-gp or h)
-imgui.SetCursorScreenPos(V2(p.x,p.y+h))
+local function strip(list,text,w,can)
+local p,dl=imgui.GetCursorScreenPos(),imgui.GetWindowDrawList()
+dl:AddText(p,u32(T.dim),fit(text,w))
+local gp,y=D(6),p.y+D(21)
+local n=max(floor((w+gp)/(D(46)+gp)),#list)
+local s=min(D(48),floor((w-gp*(n-1))/n))
+local out
+for i=1,n do
+local id,x=list[i],p.x+(i-1)*(s+gp)
+local a,b=V2(x,y),V2(x+s,y+s)
+if id then
+imgui.SetCursorScreenPos(a)
+local click=imgui.InvisibleButton('##acw'..i,V2(s,s))
+local hov,io=imgui.IsItemHovered(),imgui.GetIO()
+local onX=can and hov and io.MousePos.x>b.x-s*0.42 and io.MousePos.y<a.y+s*0.42
+if click then
+if onX then out=id else LK.page,U.sel,U.edit=2,id,nil;look(false);LK.faced=nil end
+end
+hoverFx(onX and'Снять: '..AC.name(id)or AC.name(id)..(AC.trouble(id)and can and' - '..AC.trouble(id)or''))
+dl:AddRectFilled(a,b,u32(lerpColor(T.card,T.accent,hov and 0.25 or 0.08),0.95),D(9))
+if AC.item(id)then AC.thumb(dl,id,x,y,s,s,1,curAlpha)else centered(dl,x,y+s*0.35,s,'?')end
+local bad=can and AC.trouble(id)
+dl:AddRect(a,b,u32(bad and{1,0.5,0.4}or U.sel==id and LK.page==2 and T.accent2 or T.accent,bad and 0.9 or hov and 0.8 or 0.35),D(9),RC_ALL,1)
+if can and hov then
+local cx,cy,k,c=b.x-s*0.2,a.y+s*0.2,D(4),u32(onX and{1,0.45,0.45}or WHITE)
+dl:AddCircleFilled(V2(cx,cy),D(8),u32(T.bg,0.9),16)
+dl:AddLine(V2(cx-k,cy-k),V2(cx+k,cy+k),c,1.6);dl:AddLine(V2(cx+k,cy-k),V2(cx-k,cy+k),c,1.6)
+end
+else dl:AddRect(a,b,u32(T.accent,0.13),D(9),RC_ALL,1)end
+end
+if out then AC.remove(out)end
+end
+local STRIP=D(48)+D(21)
+local function skins(p,w,h)
+local K,fh=SK.ui,D(32)
+local t=tabs({'Все','Мужские','Женские','Arizona','Избранные'},K.tab,w,fh,'sktab')
+if t~=K.tab then K.tab=t;LK.top=true end
+imgui.SetCursorScreenPos(V2(p.x,p.y+fh+D(8)))
+local ch,b=search('##skq',w,'Номер или название скина')
+if ch then K.q=HH.ffi.string(b);LK.top=true end
+local y=p.y+fh*2+D(16)
+imgui.SetCursorScreenPos(V2(p.x,y))
+local gh=h-(y-p.y)
+grid('sk',SK.rows(),w,gh,D(116),1.0,not SK.ready and(SK.err and'Список скинов не собрался, пришли moonloader.log'or'Собираю список скинов...')
+or K.tab==5 and K.q==''and'Нажми на звёздочку у скина, и он появится здесь'or'Ничего не нашлось',function(it)
+return{id='sk'..it.id,title=it.name,sub='№ '..it.id,worn=it.id==SC.skin or SC.skin<0 and it.id==A.base,sel=K.sel==it.id,fav=SK.isFav(it.id),
+pic=function(dl,x,yy,tw,th,hv)
+local m=SK.want(it.id)
+if m.M then
+local M,ih=m.M,th*(1+0.04*hv)
+local HH_,al=M.hi-M.lo,floor(255*min(1,(os.clock()-m.born)*5)*curAlpha)
+if not(m.rt and m.rt.tex)then m.rt=L.shot(M,-0.38,M.hi+HH_*0.035,HH_*0.44,(tw+D(6))*2,th*2)end
+if m.rt and m.rt.tex then L.picture(dl,m.rt,x+tw/2,yy+D(3)-(ih-th)*0.2,ih,al)
+else
+m.F=m.F or L.bake(M,-0.38,M.hi+HH_*0.035,HH_*0.44,HH_*0.42)
+L.draw(dl,M,m.F,x+tw/2,yy+D(3),ih,al)
+end
+elseif m.bad then centered(dl,x,yy+th/2-D(8),tw,'нет картинки')
+else wheel(dl,x+tw/2,yy+th/2,D(13))end
+end}
+end,function(it,act)
+if act=='fav'then SK.favToggle(it.id);return end
+K.sel=it.id
+look(false)
+if act=='double'then SK.wear(it.id)end
+end)
+end
+function SK.status()
+if SK.rival()then return'Работает отдельный SkinChanger.lua. Удали его из папки moonloader.'end
+if SC.skin>=0 and A.base and isCharInAnyCar(PLAYER_PED)and getCharModel(PLAYER_PED)~=SC.skin then return'Скин сменится, когда выйдешь из машины.'end
+end
+local function acRows()
+local key=U.tab..'|'..U.q..'|'..(AC.rev or 0)..(C.exact and'1'or'0')
+if U.key==key then return U.rows end
+local words,out,hidden={},{},0
+for w in L.lower(U.q):gmatch('%S+')do words[#words+1]=w end
+for _,it in ipairs(AC.list)do
+local ok=U.tab==1 or U.tab==it.tab or U.tab==7 and cfg.fav[it.id]or U.tab==8 and it.samp
+for _,w in ipairs(words)do ok=ok and it.hay:find(w,1,true)end
+if ok and U.tab~=7 and not AC.isWorn(it.id)and not AC.exact(it.id)then
+hidden=hidden+1
+ok=not C.exact
+end
+if ok then out[#out+1]=it end
+end
+local n=tonumber(U.q)
+if n then for i=#out,1,-1 do if out[i].num==n then table.insert(out,1,table.remove(out,i));break end end end
+U.key,U.rows,U.hidden=key,out,hidden
+return out
+end
+AC.rows=acRows
+local function acsPage(p,w,h)
+local fh,bh=D(32),imgui.GetFrameHeight()
+local names={'Все','Голова','Лицо','Спина','Тело','Руки','SA-MP',w<D(500)and'Избр.'or'Избранные'}
+local n=U.tab==7 and 8 or U.tab==8 and 7 or U.tab
+local t=tabs(names,n,w,fh,'actab')
+t=t==7 and 8 or t==8 and 7 or t
+if t~=U.tab then U.tab=t;LK.top=true end
+local rows=acRows()
+local sw,hw=D(150),(U.hidden or 0)>0 and D(120)or 0
+imgui.SetCursorScreenPos(V2(p.x,p.y+fh+D(8)))
+local ch,b=search('##acq',w-sw-D(8)-(hw>0 and hw+D(8)or 0),'Номер или название вещи')
+if ch then U.q=HH.ffi.string(b);LK.top=true end
+imgui.SetCursorScreenPos(V2(p.x+w-sw,p.y+fh+D(8)))
+if Button(({'Сначала новые','Сначала старые','По алфавиту'})[C.sort]or'Сначала новые',sw,bh,'secondary','acsort')then
+C.sort=C.sort%3+1
+dirty,LK.top=true,true
+AC.arrange(AC.list)
+end
+if hw>0 then
+imgui.SetCursorScreenPos(V2(p.x+w-sw-D(8)-hw,p.y+fh+D(8)))
+if Button(C.exact and'Без места: '..U.hidden or'Все вещи',hw,bh,C.exact and'secondary'or'primary','acexact')then C.exact=not C.exact;dirty,LK.top=true,true end
+hoverFx('Вещи, место которых неизвестно: их придётся поправить самому')
+end
+local y=p.y+fh+bh+D(16)
+imgui.SetCursorScreenPos(V2(p.x,y))
+local empty=AC.rival()and'Удали VisualAccessories.lua из папки moonloader: аксессуары теперь внутри хелпера'
+or#AC.list==0 and(AC.fetchBad and'Список не скачался. Проверь интернет и перезапусти игру'or'Скачиваю список аксессуаров Arizona...')
+or U.tab==7 and U.q==''and'Нажми на звёздочку у вещи, и она появится здесь'or'Ничего не нашлось'
+grid('ac',rows,w,h-(y-p.y),D(116),0.80,empty,function(it)
+return{id='ac'..it.id,title=it.name,sub='№ '..it.num..(it.pair and', пара'or''),worn=AC.isWorn(it.id),sel=U.sel==it.id,fav=cfg.fav[it.id]==true,
+badge=not AC.exact(it.id)and'место ?'or nil,pic=function(dl,x,yy,tw,th,hv)AC.thumb(dl,it.id,x,yy+D(2),tw,th-D(2),1+0.05*hv,curAlpha)end}
+end,function(it,act)
+if act=='fav'then
+cfg.fav[it.id]=not cfg.fav[it.id]or nil
+AC.rev=AC.rev+1
+AC.touch()
+return
+end
+U.sel,LK.faced,LK.zoom=it.id,nil,1
+if act=='double'then if AC.isWorn(it.id)then AC.remove(it.id)else AC.wear(it.id)end end
+end)
+end
+local function setsPage(p,w,h)
+grid('set',AC.SETS,w,h,D(150),0.72,'',function(s)
+local i=0
+for k,q in ipairs(AC.SETS)do if q==s then i=k end end
+return{id='acset'..i,title=s.name,sub='Вещей: '..#s.ids,gold=true,worn=sameSet(s.ids),sel=U.set==i,
+pic=function(dl,x,yy,tw,th,hv)
+if AC.item(s.hero)then AC.thumb(dl,s.hero,x,yy+D(4),tw,th-D(6),1+0.06*hv,curAlpha)
+else centered(dl,x,yy+th/2-D(8),tw,AC.ready and'нет в игре'or'...')end
+end}
+end,function(s,act)
+for k,q in ipairs(AC.SETS)do if q==s then U.set=k end end
+look(false)
+if act=='double'then putSet(s.ids,s.name)end
+end)
+end
+local function minePage(p,w,h)
+local bw=D(180)
+local _,b=search('##acname',w-bw-D(8),'Название, например «На каждый день»')
+imgui.SetCursorScreenPos(V2(p.x+w-bw,p.y))
+if Button('Сохранить надетое',bw,imgui.GetFrameHeight(),#cfg.worn>0 and'primary'or'secondary','acsave')then
+if#cfg.worn==0 then HH.toast('Аксессуары','Сначала надень вещи, потом сохрани их сетом.','warn',5)
+else
+local name=AC.setName(HH.ffi.string(b))
+if name==''then name='Сет '..#cfg.sets+1 end
+local to
+for i,s in ipairs(cfg.sets)do if s.name==name then to=s;U.mine=i end end
+if not to then to={name=name};cfg.sets[#cfg.sets+1]=to;U.mine=#cfg.sets end
+to.ids={unpack(cfg.worn)}
+b[0]=0
+AC.touch()
 end
 end
-HH.SK.cfg=HH.sect('skins',{skin=-1,fav=''})
-HH.clamp(ini.skins,'skin',-1,65535)
-ini.skins.skin=math.floor(ini.skins.skin)
-HH.SK.TAB=4
-function HH.SK.say(s)HH.toast('Скинченджер',s,'warn',6)end
-function HH.SK.save()dirty=true end
-function HH.SK.rival()
-local SK=HH.SK
-if os.clock()<(SK.rivalAt or 0)then return SK.rivalOn end
-SK.rivalAt,SK.rivalOn=os.clock()+2,false
-local ok,list=pcall(function()return script.list()end)
-if ok and type(list)=='table'then
-for _,o in ipairs(list)do
-local okn,name,dead=pcall(function()return o.name,o.dead end)
-if okn and not dead and name=='SkinChanger'then SK.rivalOn=true end
+imgui.SetCursorScreenPos(V2(p.x,p.y+D(42)))
+imgui.BeginChild('##acsets',V2(w,h-D(42)),false)
+local q,dl=imgui.GetCursorScreenPos(),imgui.GetWindowDrawList()
+if#cfg.sets==0 then centered(dl,q.x,q.y+h*0.35,w,'Надень вещи и сохрани их сетом, потом он наденется одной кнопкой')end
+local ch,gp,kill=D(92),D(10),nil
+local iw=w-D(12)
+for i,s in ipairs(cfg.sets)do
+local y,sel,on=q.y+(i-1)*(ch+gp),U.mine==i,sameSet(s.ids)
+imgui.SetCursorScreenPos(V2(q.x,y))
+local click=imgui.InvisibleButton('##acmy'..i,V2(iw-D(116),ch))
+local hv=animate('acmy'..i,(imgui.IsItemHovered()or sel)and 1 or 0,14)
+if click then U.mine=i;look(false)end
+if y+ch>p.y and y<p.y+h then
+dl:AddRectFilled(V2(q.x,y),V2(q.x+iw,y+ch),u32(lerpColor(T.card,T.accent,0.06+0.1*hv),0.95),rad())
+dl:AddRect(V2(q.x,y),V2(q.x+iw,y+ch),u32(on and T.accent2 or T.accent,on and 0.9 or 0.25+0.5*hv),rad(),RC_ALL,on and 2 or 1)
+dl:AddText(V2(q.x+D(14),y+D(9)),u32(T.text),fit(s.name,iw-D(140)))
+local ts=D(46)
+local n=floor((iw-D(140))/(ts+D(6)))
+for k=1,min(#s.ids,n)do
+local x=q.x+D(14)+(k-1)*(ts+D(6))
+dl:AddRectFilled(V2(x,y+D(36)),V2(x+ts,y+D(36)+ts),u32(T.bg,0.6),D(8))
+if k==n and#s.ids>n then centered(dl,x,y+D(50),ts,'+'..#s.ids-n+1)
+elseif AC.item(s.ids[k])then AC.thumb(dl,s.ids[k],x,y+D(36),ts,ts,1,curAlpha)end
+end
+local bx,bh=q.x+iw-D(110),D(32)
+imgui.SetCursorScreenPos(V2(bx,y+D(11)))
+if Button(on and'Надет'or'Надеть',D(98),bh,on and'secondary'or'primary','acmyset'..i)and not on then U.mine=i;putSet(s.ids,s.name)end
+imgui.SetCursorScreenPos(V2(bx,y+D(49)))
+local sure=U.kill==i and os.clock()-U.killAt<3
+if Button(sure and'Точно?'or'Удалить',D(98),bh,sure and'danger'or'secondary','acdel'..i)then
+if sure then kill=i else U.kill,U.killAt=i,os.clock()end
 end
 end
-return SK.rivalOn
 end
-HH.SK.buf=imgui.new.char[64]()
-function HH.SK.input(id,w,hint,fn)
-local ch=HH.input(id,HH.SK.buf,63,w)
-if HH.SK.buf[0]==0 then
-local a,b=imgui.GetItemRectMin(),imgui.GetItemRectMax()
-local ts=imgui.CalcTextSize(hint)
-imgui.GetWindowDrawList():AddText(V2(a.x+D(11),(a.y+b.y-ts.y)/2),u32(T.dim,0.7),hint)
+if kill then table.remove(cfg.sets,kill);U.kill,U.mine=nil,nil;AC.touch()end
+imgui.SetCursorScreenPos(q)
+imgui.Dummy(V2(iw,max(1,#cfg.sets*(ch+gp))))
+imgui.EndChild()
 end
-if ch then fn(HH.ffi.string(HH.SK.buf))end
+local BONES={{2,'Голова'},{17,'Шея'},{1,'Спина и грудь'},{15,'Ключица левая'},{16,'Ключица правая'},{3,'Плечо левое'},{4,'Плечо правое'},{13,'Предплечье левое'},{14,'Предплечье правое'},
+{5,'Кисть левая'},{6,'Кисть правая'},{7,'Бедро левое'},{8,'Бедро правое'},{12,'Голень левая'},{11,'Голень правая'},{9,'Стопа левая'},{10,'Стопа правая'},{18,'Челюсть'}}
+local E={}
+LK.E=E
+function LK.editStart(id)
+E.id,E.v,E.now,E.turn,E.old=id,{unpack((AC.placeOf(id)),1,12)},nil,{},cfg.pos[id]
+if U.paint then LK.paintStop()end
+U.edit=true
 end
-function HH.SK.tabs(names,cur,w,h)
-local gp,sum,res=D(7),0,cur
-for _,name in ipairs(names)do sum=sum+imgui.CalcTextSize(name).x end
-local pad=(w-gp*(#names-1)-sum)/#names
+function LK.editStop()
+if E.now then AC.refresh(E.id)end
+U.edit,E.id,E.now=nil,nil,nil
+end
+local function angles(R)
+local b=math.asin(max(-1,min(1,R[3])))
+local a,c
+if abs(R[3])<0.99999 then a,c=math.atan2(-R[6],R[9]),math.atan2(-R[2],R[1])
+else a,c=math.atan2(R[8],R[5]),0 end
+return math.deg(a),math.deg(b),math.deg(c)
+end
+AC.angles=angles
+local function spin(v,axis,deg)
+local P,B,o=AC.matrix(axis==1 and deg or 0,axis==2 and deg or 0,axis==3 and deg or 0),AC.matrix(v[5],v[6],v[7]),{}
+for i=0,2 do for j=1,3 do o[i*3+j]=P[i*3+1]*B[j]+P[i*3+2]*B[3+j]+P[i*3+3]*B[6+j]end end
+v[5],v[6],v[7]=angles(o)
+end
+local function hold(text,w,key)
+local hit=Button(text,w,D(28),'secondary',key)
+if not imgui.IsItemActive()then if E.hold==key then E.hold=nil end;return hit and E.long~=key end
+if E.hold~=key then E.hold,E.from,E.long=key,os.clock(),nil end
+if os.clock()-E.from>0.35 then E.long=key;return true end
+end
+local function ruler(key,x,y,w,val,per,mark)
+imgui.SetCursorScreenPos(V2(x,y))
+imgui.InvisibleButton('##acrl'..key,V2(w,D(28)))
+local dl,io=imgui.GetWindowDrawList(),imgui.GetIO()
+local act,hov,add=imgui.IsItemActive(),imgui.IsItemHovered(),0
+if act and E.grab==key and io.MouseDelta.x~=0 then add=io.MouseDelta.x/S*per*(io.KeyShift and 0.2 or 1)end
+if act then E.grab=key elseif E.grab==key then E.grab=nil end
+local a,b,mid,gap=V2(x,y),V2(x+w,y+D(28)),x+w/2,mark/per*S
+dl:AddRectFilled(a,b,u32(T.bg,0.9),D(7))
+dl:PushClipRect(a,b,true)
+for q=math.ceil((val-w/2/S*per)/mark),floor((val+w/2/S*per)/mark)do
+local lx,big=mid+(q*mark-val)/mark*gap,q%5==0
+dl:AddLine(V2(lx,y+D(big and 7 or 11)),V2(lx,y+D(big and 21 or 17)),u32(q==0 and T.accent2 or T.dim,big and 0.8 or 0.4),1)
+end
+dl:PopClipRect()
+dl:AddLine(V2(mid,y+D(3)),V2(mid,y+D(25)),u32(act and WHITE or T.accent2),2)
+dl:AddRect(a,b,u32(T.accent,act and 0.9 or hov and 0.6 or 0.25),D(7),RC_ALL,1)
+return add
+end
+local function editPage(p,w,h)
+local id,v,dl,touched=E.id,E.v,imgui.GetWindowDrawList(),false
+local it=AC.item(id)
+if not it then LK.editStop();return end
+pushFont(fonts.h);dl:AddText(p,u32(T.text),fit(it.name,w));popFont(fonts.h)
+dl:AddText(V2(p.x,p.y+D(25)),u32(T.dim),fit(AC.isWorn(id)and'Тяни линейку, с Shift точнее. В игре меняется сразу'or'Тяни линейку, с Shift точнее. Результат справа',w))
+local y=p.y+D(56)
+local k,name=3,'Кость '..v[1]
+for i,b in ipairs(BONES)do if b[1]==v[1]then k,name=i,b[2]end end
+imgui.SetCursorScreenPos(V2(p.x,y))
+if Button('<',D(36),D(32),'secondary','acbl')then v[1]=BONES[(k-2)%#BONES+1][1];touched=true end
+imgui.SetCursorScreenPos(V2(p.x+w-D(36),y))
+if Button('>',D(36),D(32),'secondary','acbr')then v[1]=BONES[k%#BONES+1][1];touched=true end
+dl:AddRectFilled(V2(p.x+D(42),y),V2(p.x+w-D(42),y+D(32)),u32(T.bg,0.6),D(7))
+centered(dl,p.x,y+D(8),w,'Держится за: '..name)
+y=y+D(46)
+local gp=D(16)
+local cw=floor((w-gp)/2)
+local function head(x,yy,label,text)
+dl:AddText(V2(x,yy),u32(T.dim),label)
+dl:AddText(V2(x+cw-imgui.CalcTextSize(text).x,yy),u32(T.text),text)
+end
+local function line(n,label,i,fmt,step,per,mark)
+local x,yy,right,add=p.x,y+n*D(58),i==8 and D(46)or 0,0
+head(x,yy,label,string.format(fmt,abs(v[i])<5e-4 and 0 or v[i]))
+yy=yy+D(20)
+imgui.SetCursorScreenPos(V2(x,yy))
+if hold('-',D(28),'acm'..i)then add=-step end
+imgui.SetCursorScreenPos(V2(x+cw-D(28)-right,yy))
+if hold('+',D(28),'acp'..i)then add=step end
+add=add+ruler(i,x+D(34),yy,cw-D(68)-right,v[i],per,mark)
+if add~=0 then v[i]=v[i]+add;touched=true end
+end
+line(0,'Ниже - выше',2,'%.3f',0.005,0.002,0.02)
+line(1,'Назад - вперёд',3,'%.3f',0.005,0.002,0.02)
+line(2,'Вправо - влево',4,'%.3f',0.005,0.002,0.02)
+local was={v[8],v[9],v[10]}
+line(3,'Размер',8,'%.2f',0.01,0.004,0.05)
+if v[8]~=was[1]then
+v[8]=clamp(v[8],0.05,8)
+v[9],v[10]=was[2]*v[8]/was[1],was[3]*v[8]/was[1]
+end
+imgui.SetCursorScreenPos(V2(p.x+cw-D(40),y+3*D(58)+D(20)))
+if Button('1:1',D(40),D(28),'secondary','acone')then v[8],v[9],v[10]=1,1,1;touched=true end
+hoverFx('Исходный размер модели')
+for i,t in ipairs({{'Повернуть вокруг себя',1},{'Наклонить вперёд - назад',3},{'Наклонить вбок',2}})do
+local x,yy,turn,add=p.x+cw+gp,y+(i-1)*D(58),E.turn[i]or 0,0
+head(x,yy,t[1],string.format('%d°',floor(turn+0.5)))
+yy=yy+D(20)
+imgui.SetCursorScreenPos(V2(x,yy))
+if Button('-90',D(40),D(28),'secondary','acr'..i..'l')then add=-90 end
+imgui.SetCursorScreenPos(V2(x+cw-D(40),yy))
+if Button('+90',D(40),D(28),'secondary','acr'..i..'r')then add=90 end
+add=add+ruler('t'..i,x+D(46),yy,cw-D(92),turn,0.5,5)
+if add~=0 then spin(v,t[2],add);E.turn[i]=(turn+add+180)%360-180;touched=true end
+end
+local bx,by=p.x+cw+gp,y+3*D(58)+D(20)
+imgui.SetCursorScreenPos(V2(bx,by))
+if Button(LK.wide and'Показать ближе'or'Показать целиком',cw,D(28),'secondary','acwide')then LK.wide=not LK.wide or nil;LK.zoom=1 end
+local bh,third=D(36),floor((w-D(16))/3)
+y=p.y+h-bh
+imgui.SetCursorScreenPos(V2(p.x,y))
+if Button('Отмена',third,bh,'secondary','acecancel')then
+cfg.pos[id],E.now,touched=E.old,0,false
+AC.touch();LK.editStop()
+return
+end
+imgui.SetCursorScreenPos(V2(p.x+third+D(8),y))
+if Button('Сбросить',third,bh,'secondary','acereset')then
+cfg.pos[id],E.turn,touched,E.now=nil,{},false,E.now or os.clock()
+E.v={unpack((AC.placeOf(id)),1,12)}
+AC.touch()
+end
+imgui.SetCursorScreenPos(V2(p.x+w-third,y))
+local done=Button('Готово',third,bh,'primary','aceok')
+if touched then
+cfg.pos[id]={unpack(v,1,12)}
+E.now=E.now or os.clock()
+AC.touch()
+end
+if E.now and os.clock()-E.now>=clamp((AC.state.cost or 0)*5,0,0.1)then E.now=nil;AC.refresh(id)end
+if done then LK.editStop()end
+end
+local K={which=1}
+LK.K=K
+local SW={{255,255,255},{170,170,175},{95,95,100},{24,24,26},{130,80,45},{215,185,140},{255,45,45},{150,15,25},{255,145,35},{255,200,40},{255,245,110},
+{165,235,60},{60,210,80},{15,110,45},{50,225,205},{110,200,255},{60,100,255},{20,35,130},{155,70,235},{85,25,140},{255,120,200},{235,30,130},{255,205,215}}
+function LK.paintStart(id)
+local c=cfg.color[id]
+K.id,K.old,K.which,K.now=id,c and{c[1],c[2]},1,nil
+if U.edit then LK.editStop()end
+U.paint=true
+end
+function LK.paintStop()
+if K.now then AC.refresh(K.id)end
+U.paint,K.id,K.now=nil,nil,nil
+end
+local function setColor(c)
+local o=AC.color(K.id)or{0,0}
+cfg.color[K.id]={K.which==3 and o[1]or c,K.which==2 and o[2]or c}
+AC.touch()
+AC.repaint(K.id)
+K.now=K.now or os.clock()
+end
+local function putColor(c)
+cfg.color[K.id]=c
+AC.touch()
+AC.repaint(K.id)
+K.now=K.now or os.clock()
+end
+local function paintPage(p,w,h)
+local id,dl=K.id,imgui.GetWindowDrawList()
+local it=AC.item(id)
+if not it then LK.paintStop();return end
+pushFont(fonts.h);dl:AddText(p,u32(T.text),fit(it.name,w));popFont(fonts.h)
+dl:AddText(V2(p.x,p.y+D(25)),u32(T.dim),fit('Выбери готовый цвет или свой. Результат виден справа',w))
+imgui.SetCursorScreenPos(V2(p.x,p.y+D(52)))
+K.which=HH.segTabs({'Вся вещь','Первый цвет','Второй цвет'},K.which,w,'acwhich',D(32))
+local c=AC.color(id)or{0,0}
+local cur=K.which==3 and c[2]or c[1]
+local n,gp,y=12,D(7),p.y+D(96)
+local s=floor((w-gp*(n-1))/n)
+for i=0,#SW do
+local x,yy=p.x+i%n*(s+gp),y+floor(i/n)*(s+gp)
+imgui.SetCursorScreenPos(V2(x,yy))
+local hit=imgui.InvisibleButton('##acsw'..i,V2(s,s))
+local hv=animate('acsw'..i,imgui.IsItemHovered()and 1 or 0,14)
+local q=SW[i]
+local val=q and AC.rgb(q[1],q[2],q[3])or 0
+local a,b=V2(x+1-hv,yy+1-hv),V2(x+s-1+hv,yy+s-1+hv)
+if q then dl:AddRectFilled(a,b,u32({q[1]/255,q[2]/255,q[3]/255}),D(7))
+else
+dl:AddRectFilled(a,b,u32(T.bg),D(7))
+dl:AddLine(V2(x+D(6),yy+s-D(6)),V2(x+s-D(6),yy+D(6)),u32({1,0.35,0.35}),2)
+hoverFx('Родной цвет')
+end
+local on=val==cur
+dl:AddRect(a,b,u32(on and T.accent2 or WHITE,on and 1 or 0.15+0.35*hv),D(7),RC_ALL,on and 2.5 or 1)
+if hit then setColor(val)end
+end
+y=y+(s+gp)*math.ceil((#SW+1)/n)+D(8)
+K.buf=K.buf or imgui.new.float[3](1,1,1)
+if K.seen~=cur or K.seenId~=id then
+K.seen,K.seenId=cur,id
+local v=cur==0 and 0xFFFFFF or bit.band(cur,0xFFFFFF)
+K.buf[0],K.buf[1],K.buf[2]=bit.band(v,255)/255,bit.band(bit.rshift(v,8),255)/255,bit.band(bit.rshift(v,16),255)/255
+end
+local bh=D(36)
+local ph=p.y+h-bh-D(12)-y
+imgui.SetCursorScreenPos(V2(p.x,y))
+imgui.PushItemWidth(min(w,max(D(120),ph+D(26))))
+local F=imgui.ColorEditFlags
+if imgui.ColorPicker3('##acpick',K.buf,F.NoSidePreview+F.NoSmallPreview+F.NoInputs+F.NoLabel)then
+local v=AC.rgb(K.buf[0]*255+0.5,K.buf[1]*255+0.5,K.buf[2]*255+0.5)
+setColor(v)
+K.seen=v
+end
+imgui.PopItemWidth()
+local third=floor((w-D(16))/3)
+y=p.y+h-bh
+imgui.SetCursorScreenPos(V2(p.x,y))
+local done
+if Button('Отмена',third,bh,'secondary','acpcancel')then putColor(K.old);done=true end
+imgui.SetCursorScreenPos(V2(p.x+third+D(8),y))
+if Button('Сбросить',third,bh,'secondary','acpreset')then putColor(nil)end
+imgui.SetCursorScreenPos(V2(p.x+(third+D(8))*2,y))
+if Button('Готово',third,bh,'primary','acpok')then done=true end
+if K.now and os.clock()-K.now>=clamp((AC.state.cost or 0)*5,0.05,0.15)then K.now=nil;AC.refresh(id)end
+if done then LK.paintStop()end
+end
+local function hat(dl,cx,cy,col,h)
+dl:AddRectFilled(V2(cx-h*0.62,cy-h*0.9),V2(cx+h*0.62,cy+h*0.5),col,h*0.2)
+dl:AddRectFilled(V2(cx-h*1.2,cy+h*0.42),V2(cx+h*1.2,cy+h*0.82),col,h*0.2)
+dl:AddRectFilled(V2(cx-h*0.62,cy+h*0.02),V2(cx+h*0.62,cy+h*0.26),u32(T.bg,0.75))
+end
+local function big(id,x,y,w,h,title,sub,icon,on)
+imgui.SetCursorScreenPos(V2(x,y))
+local click=imgui.InvisibleButton('##b'..id,V2(w,h))
+local hv=animate('lkh'..id,imgui.IsItemHovered()and 1 or 0,14)
+local k=animate('lkb'..id,on and 1 or 0,12,on and 1 or 0)
+local dl,r,a,b=imgui.GetWindowDrawList(),rad(),V2(x,y),V2(x+w,y+h)
+dl:AddRectFilled(a,b,u32(lerpColor(T.card,T.accent,0.05+0.08*hv+0.16*k),0.95),r)
+if k>0.01 then
+GradRect(dl,a,b,T.accent,T.accent2,r,0.42*k)
+dl:AddRectFilled(V2(x+r,b.y-D(3)),V2(x+w-r,b.y-1),u32(T.accent2,k),D(2))
+end
+dl:AddRect(a,b,u32(lerpColor(T.accent,T.accent2,0.5),0.22+0.3*hv+0.4*k),r,RC_ALL,1)
+local cx,cy=x+D(28),y+h/2
+dl:AddCircleFilled(V2(cx,cy),D(16),u32(lerpColor(T.bg,T.accent,0.15+0.25*k),0.9),28)
+icon(dl,cx,cy,u32(lerpColor(T.dim,WHITE,max(k,hv*0.6))),D(8))
+local tx,tw=x+D(54),w-D(64)
+pushFont(fonts.h)
+local th=imgui.GetTextLineHeight()
+popFont(fonts.h)
+local sh=imgui.GetTextLineHeight()
+local ty=y+(h-th-sh-D(1))/2
+pushFont(fonts.h);dl:AddText(V2(tx,ty),u32(lerpColor(T.text,WHITE,k)),fit(title,tw));popFont(fonts.h)
+dl:AddText(V2(tx,ty+th+D(1)),u32(lerpColor(T.dim,WHITE,0.45*k)),fit(sub,tw))
+return click
+end
+local function pages(x,y,w,h,names,cur)
+local dl,r,res=imgui.GetWindowDrawList(),rad(),cur
+local bw=w/#names
+dl:AddRectFilled(V2(x,y),V2(x+w,y+h),u32(T.bg,0.65),r)
+dl:AddRect(V2(x,y),V2(x+w,y+h),u32(T.accent,0.2),r,RC_ALL,1)
+local at=animate('lkpos',cur,14,cur)
+local ax=x+(at-1)*bw
+dl:AddRectFilled(V2(ax+D(3),y+D(3)),V2(ax+bw-D(3),y+h-D(3)),u32(lerpColor(T.card,T.accent,0.55)),max(0,r-D(2)))
 for i,name in ipairs(names)do
-if Button(name,math.floor(imgui.CalcTextSize(name).x+pad),h,cur==i and'primary'or'secondary','sktab'..i)then res=i end
-if i<#names then imgui.SameLine(0,gp)end
+imgui.SetCursorScreenPos(V2(x+(i-1)*bw,y))
+if imgui.InvisibleButton('##blkpage'..i+1,V2(bw,h))then res=i end
+local hv=animate('lkp'..i,(imgui.IsItemHovered()or i==cur)and 1 or 0,14)
+local s=fit(name,bw-D(12))
+local ts=imgui.CalcTextSize(s)
+dl:AddText(V2(x+(i-0.5)*bw-ts.x/2,y+(h-ts.y)/2),u32(lerpColor(T.dim,WHITE,hv)),s)
 end
 return res
 end
-HH.SK.setup()
-function HH.SK.tabDraw(w)
-HH.SK.seen=os.clock()
-HH.SK.draw(w,imgui.GetWindowSize().y-D(20)-HH.SK.tail())
+local function goPage(n)
+if U.edit then LK.editStop()end
+if U.paint then LK.paintStop()end
+if n>=2 then LK.sub=n end
+LK.page,LK.top,LK.faced,LK.wide=n,true,nil,nil
+look(false)
 end
-function HH.SK.tail()return D(6)+imgui.GetStyle().ItemSpacing.y*2 end
-function HH.SK.run()HH.SK.tick(show and os.clock()-(HH.SK.seen or-1)<0.3)end
+function LK.draw(w,h)
+local p,gp=imgui.GetCursorScreenPos(),D(14)
+local sw=min(D(290),floor(w*0.38))
+local lw,ph=w-sw-gp,h<D(480)and D(46)or D(52)
+if LK.page>=2 then LK.sub=LK.page end
+local half,skin=floor((w-D(10))/2),SC.skin>=0 and SK.byId[SC.skin]
+if big('lkpage1',p.x,p.y,half,ph,'Скины',skin and'Надет: '..skin.name or'Сейчас твой настоящий',function(...)drawIcon(8,...)end,LK.page==1)and LK.page~=1 then goPage(1)end
+if big('lkacs',p.x+w-half,p.y,half,ph,'Аксессуары',#cfg.worn>0 and'Надето вещей: '..#cfg.worn or'Вещи, коллекции и твои сеты',hat,LK.page>=2)and LK.page==1 then goPage(LK.sub or 2)end
+local top=p.y+ph+D(12)
+local q=V2(p.x,top)
+if LK.page>=2 then
+local n=pages(p.x,top,lw,D(34),{'Все вещи','Коллекции',#cfg.sets>0 and'Мои сеты: '..#cfg.sets or'Мои сеты'},LK.page-1)+1
+if n~=LK.page then goPage(n)end
+q=V2(p.x,top+D(34)+D(9))
+end
+local body=p.y+h-q.y
+local edit=LK.page==2 and(U.edit or U.paint)
+imgui.SetCursorScreenPos(q)
+if edit then(U.paint and paintPage or editPage)(q,lw,body)
+else
+body=body-STRIP-D(10)
+if LK.page==1 then skins(q,lw,body)elseif LK.page==2 then acsPage(q,lw,body)elseif LK.page==3 then setsPage(q,lw,body)else minePage(q,lw,body)end
+imgui.SetCursorScreenPos(V2(p.x,p.y+h-STRIP))
+local set=LK.page==3 and U.set and AC.SETS[U.set]
+if set then strip(set.ids,'Состав сета «'..set.name..'»',lw)
+else
+local s=LK.page==1 and SK.status()or AC.rival()and'Удали VisualAccessories.lua: он мешает аксессуарам хелпера'
+if not s then
+local n=#cfg.worn
+s=n>0 and'На тебе вещей: '..#cfg.worn..'. Всё это видишь только ты'or'Двойной щелчок - надеть. Всё это видишь только ты'
+for _,id in ipairs(cfg.worn)do if AC.state.over[id]or AC.state.over[id+5000000]then s='Не хватает мест: их заняли настоящие вещи. Включи «Скрывать настоящие»'end end
+end
+if AC.noNames and LK.page==2 and not AC.rival()then s=AC.fetchBad and'Список вещей Arizona не скачался. Проверь интернет и перезапусти игру'or'Скачиваю список вещей Arizona, пока видны только вещи SA-MP...'end
+strip(cfg.worn,s,lw,true)
+end
+end
+imgui.SetCursorScreenPos(V2(p.x+lw+gp,top))
+side(sw,p.y+h-top)
+imgui.SetCursorScreenPos(V2(p.x,p.y+h))
+imgui.Dummy(V2(1,1))
+end
+function LK.tab(w)
+LK.seen=os.clock()
+imgui.SetCursorPosX(D(10))
+LK.draw(w,imgui.GetWindowSize().y-D(20)-D(6)-imgui.GetStyle().ItemSpacing.y*2-1)
+end
+function LK.run()
+local open=show and os.clock()-(LK.seen or-1)<0.3
+if not open and LK.rt then LK.rt=nil;LK.size,LK.mid=nil,nil end
+SK.tick(open)
+AC.tick(open)
+end
+function LK.open(page)
+if show and tab==LK.TAB and LK.page==page then setShow(false);return end
+LK.page,LK.top=page,true
+goTab(LK.TAB)
+setShow(true)
+end
+end
+HH.LOOK.TAB=HH.TAB.look
+HH.LOOK.setup()
 function main()
 while not isSampAvailable()do wait(100)end
-sampRegisterChatCommand('skins',function()
-if show and tab==HH.SK.TAB then setShow(false)else goTab(HH.SK.TAB);setShow(true)end
-end)
+sampRegisterChatCommand('skins',function()HH.LOOK.open(1)end)
+sampRegisterChatCommand('acs',function()HH.LOOK.open(2)end)
 sampRegisterChatCommand(CMD,function()setShow(not show)end)
 sampRegisterChatCommand('hhcap',function()
 local f=HH.feat('captrain')
@@ -15320,7 +17692,7 @@ local fn=consumeWindowMessage or consumeWindowsMessage
 if fn then pcall(fn,true,false)end
 end
 addEventHandler('onWindowMessage',function(msgId,wparam,lparam)
-if msgId==0x100 and wparam==0x1B then HH.safe(HH.rdEscKey);HH.cefUiOpen=false end
+if msgId==0x100 and wparam==0x1B then HH.safe(HH.rdEscKey)end
 local isDown,isUp=msgId==0x100 or msgId==0x104,msgId==0x101 or msgId==0x105
 local isMod=wparam==0x10 or wparam==0x11 or wparam==0x12
 if isMod and isDown then HH.modAt[wparam]=os.clock()end
@@ -15405,34 +17777,40 @@ end
 end)
 while true do
 wait(0)
-HH.safe(HH.updTick)
-HH.safe(HH.dirtyTick)
-HH.safe(HH.confTick)
-HH.safe(HH.lockTick)
-HH.safe(HH.netTick)
-HH.safe(HH.assetTick)
-HH.safe(HH.rcCmdTick)
-HH.safe(HH.tickCaptcha)
-HH.safe(HH.HirotoPollMouseBindings)
+HH.at='updTick';HH.safe(HH.updTick)
+HH.at='dirtyTick';HH.safe(HH.dirtyTick)
+HH.at='confTick';HH.safe(HH.confTick)
+HH.at='lockTick';HH.safe(HH.lockTick)
+HH.at='netTick';HH.safe(HH.netTick)
+HH.at='assetTick';HH.safe(HH.assetTick)
+HH.at='rcCmdTick';HH.safe(HH.rcCmdTick)
+HH.at='tickCaptcha';HH.safe(HH.tickCaptcha)
+HH.at='HirotoPollMouseBindings';HH.safe(HH.HirotoPollMouseBindings)
 if HH.FPS.ok then pcall(HH.FPS.env.flushConfig,false)end
-HH.safe(HH.TUN.tick)
-HH.safe(HH.MIP.tick)
-HH.safe(HH.J.tick)
-HH.safe(HH.SK.run)
+HH.at='TUN.tick';HH.safe(HH.TUN.tick)
+HH.at='MIP.tick';HH.safe(HH.MIP.tick)
+HH.at='J.tick';HH.safe(HH.J.tick)
+HH.at='LOOK.run';HH.safe(HH.LOOK.run)
 for _,f in ipairs(HH.features)do
 if f.enabled[0]and f.update and os.clock()>=(f.pauseTo or 0)then
+HH.at=f.id
 local ok,err=pcall(f.update)
 if not ok then HH.featError(f,err)end
 end
 end
+HH.at=nil
 end
 end
 function onScriptTerminate(s,quitGame)
 if s==thisScript()then
+if HH.at and not quitGame then
+print('[HirotoHelper] остановка во время: '..tostring(HH.at)..(HH.MIP.step and', '..HH.MIP.step or''))
+end
+if HH.UI.clean then pcall(HH.UI.clean)end
 if dirty then pcall(save)end
 pcall(HH.FPS.shutdown,quitGame)
 pcall(HH.CP.shutdown,quitGame)
-if not quitGame then pcall(HH.SK.off)end
+if not quitGame then pcall(HH.AC.off);pcall(HH.SK.off)end
 pcall(HH.MIP.shutdown,quitGame)
 pcall(HH.cleanup)
 pcall(HH.netCfgClean)
